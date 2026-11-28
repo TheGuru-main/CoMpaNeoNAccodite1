@@ -6751,3 +6751,63 @@ window.accdPersistStreamAi = async function (text, serverPersist, options) {
     }
   };
 })();
+
+// ACCD-STATUS-HIDE-ON-DONE
+(function () {
+  function clearTray(tray) {
+    if (!tray) return;
+    tray.innerHTML = "";
+    tray.style.display = "none";
+  }
+  function showTray(tray) {
+    if (!tray) return;
+    tray.style.display = "";
+  }
+  // Override statusToTray globally after load
+  window.statusToTray = function (tray, ev) {
+    if (!tray || !ev) return;
+    var stage = String(ev.stage || ev.event || "");
+    if (stage === "complete" || stage === "done" || ev.event === "complete") {
+      // hide after job — output lives in bubble body
+      clearTray(tray);
+      return;
+    }
+    if (stage === "error" || ev.event === "error") {
+      showTray(tray);
+      tray.innerHTML = "";
+      var pill = document.createElement("div");
+      pill.className = "status-pill error";
+      pill.textContent = "error · " + String(ev.label || ev.message || "failed");
+      tray.appendChild(pill);
+      setTimeout(function () { clearTray(tray); }, 4000);
+      return;
+    }
+    showTray(tray);
+    var pill = document.createElement("div");
+    pill.className = "status-pill pending";
+    pill.textContent = (ev.stage || "status") + " · " + (ev.label || "");
+    tray.appendChild(pill);
+  };
+  // Patch stream complete handlers to always clear tray when body has text
+  var _s = window.accdStreamAiReply;
+  if (typeof _s === "function" && !_s._statusHide) {
+    window.accdStreamAiReply = async function (promptText, opts) {
+      opts = opts || {};
+      try {
+        return await _s.call(this, promptText, opts);
+      } finally {
+        try {
+          var box = document.getElementById("chatBox");
+          var last = box && box.querySelector(".message.ai:last-of-type");
+          if (last) {
+            var tray = last.querySelector(".status-tray, .ai-status-tray, [data-status-tray]");
+            if (tray) tray.innerHTML = "", tray.style.display = "none";
+          }
+        } catch (_) {}
+      }
+    };
+    window.accdStreamAiReply._statusHide = true;
+  }
+  console.log("[ACCD] status hide on done");
+})();
+

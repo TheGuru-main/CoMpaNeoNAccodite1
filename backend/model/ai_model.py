@@ -258,6 +258,7 @@ class MiniCompanionAI(nn.Module):
 
         # multilingual embeddings: token + language id
         self.token_embedding = nn.Embedding(vocab_size, d_model)
+        self.special_embedding = nn.Embedding(5, d_model)  # 0000-0004 local only
         self.lang_embedding  = nn.Embedding(n_langs, d_model)
         self.dropout_in = nn.Dropout(dropout)
 
@@ -375,7 +376,15 @@ class MiniCompanionAI(nn.Module):
         batch_segments:     list of segment id lists per batch item (optional)
         """
         B, L = x.size()
-        h = self.token_embedding(x)
+        if (x < 0).any():
+            special_mask = x < 0
+            content = x.clamp(min=0)
+            h = self.token_embedding(content)
+            sp_local = (-x[special_mask]) - 1  # 0000→0 .. 0004→4
+            h = h.clone()
+            h[special_mask] = self.special_embedding(sp_local.clamp(0, 4))
+        else:
+            h = self.token_embedding(x)
         if lang_ids is not None:
             h = h + self.lang_embedding(lang_ids)
         h = self.dropout_in(h)

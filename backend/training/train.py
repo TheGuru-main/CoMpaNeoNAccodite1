@@ -358,7 +358,7 @@ def collect_training_data(
 # own chain identity into embed_rows — seq_len only sets how many tokens
 # are shown in one train window (now default 300).
 # ---------------------------------------------------------------------------
-EMBED_ROWS = int(__import__("os").environ.get("ACCD_EMBED_ROWS", "8192"))
+EMBED_ROWS = int(__import__("os").environ.get("ACCD_EMBED_ROWS", "0"))  # 0 = open-chain only; no fixed 8192
 
 
 def letter_chain_id(token_str: str, lang: str = "en") -> int:
@@ -873,7 +873,7 @@ def train(
     embed_rows = _open_rows
     import os as _os_accd
     _os_accd.environ["ACCD_EMBED_ROWS"] = str(embed_rows)  # downstream readers see open size
-    print(f"Open-chain table: embed_rows={embed_rows} (tokens 0+; markers 0000-0004 after content)")
+    print(f"Open-chain table: content_rows={embed_rows} (specials 0000-0004 on special emb only)")
     model = MiniCompanionAI(
         vocab_size=embed_rows,
     )
@@ -1537,12 +1537,10 @@ _ACCD_OPEN = {
 }
 
 def _accd_bind_special_tensors():
-    """Specials = hardcoded 0000-0004. Tensor rows AFTER content seats (never 0-4 as specials)."""
-    base = int(_ACCD_OPEN["next_id"])
-    st = {}
-    for k, marker in enumerate(["0000", "0001", "0002", "0003", "0004"]):
-        st[marker] = base + k
+    """Specials = hardcoded 0000-0004 only. Local index 0-4 in special emb — NOT content rows."""
+    st = {m: i for i, m in enumerate(["0000", "0001", "0002", "0003", "0004"])}
     _ACCD_OPEN["special_tensor"] = st
+    _ACCD_OPEN["special_only"] = True
     return st
 
 
@@ -1898,3 +1896,216 @@ def encode_records(records, vocab, embed_rows: int = None):
     return encoded
 
 print("[open_chain] integrated: specials=0000-0004 markers only; content seats from 0; home identity 0003,7,14,12,4,0004")
+
+
+# ACCD-DIGRAPH-SEED
+# Explicit multi-char alphabet units (g != gb != gh). Seat = sequential content;
+# identity = unit surface / lang index. Specials only 0000-0004 after content.
+
+_ACCD_DIGRAPHS = {
+    # longest first when matching
+    "yo": ["gb", "gh", "kp", "sh", "ṣh"],
+    "en": [],
+    "fr": [],
+    "ig": ["ch", "gb", "gw", "kp", "kw", "ny", "nw", "sh"],
+    "ha": ["sh", "ts", "kw", "gw", "fy", "ky"],
+}
+
+def _accd_unit_list_for_lang(lang, alpha_str):
+    """Alphabet as ordered atomic units: digraphs + single chars, digraphs distinct."""
+    code = str(lang or "en").lower().split("-")[0]
+    digs = list(_ACCD_DIGRAPHS.get(code) or [])
+    digs = sorted(set(digs), key=lambda x: (-len(x), x))
+    units = []
+    seen = set()
+    for d in digs:
+        d = d.lower()
+        if d and d not in seen:
+            units.append(d)
+            seen.add(d)
+    for ch in str(alpha_str or ""):
+        c = ch.lower()
+        if not c or c in seen:
+            continue
+        # skip chars that only appear inside already-listed digraphs? keep singles too (g != gb)
+        units.append(c)
+        seen.add(c)
+    return units
+
+def _accd_match_units(text, lang, alpha_str):
+    """Longest-match tokenize into atomic alphabet units."""
+    units_alpha = _accd_unit_list_for_lang(lang, alpha_str)
+    # longest first
+    units_alpha = sorted(units_alpha, key=lambda x: (-len(x), x))
+    s = str(text or "").lower()
+    out = []
+    i = 0
+    while i < len(s):
+        hit = None
+        for u in units_alpha:
+            if u and s.startswith(u, i):
+                hit = u
+                break
+        if hit is None:
+            # single char fallback
+            out.append(s[i])
+            i += 1
+        else:
+            out.append(hit)
+            i += len(hit)
+    return out
+
+def _accd_seed_singular_units():
+    """Lang units (digraphs explicit) → code symbols → digits. Sequential seats from 0."""
+    T = _accd_import_tokenizer()
+    alphabets = {}
+    if T is not None:
+        alphabets = getattr(T, "ALPHABETS", None) or getattr(T, "LANGUAGE_ALPHABETS", None) or {}
+    if not isinstance(alphabets, dict) or not alphabets:
+        alphabets = {"en": "abcdefghijklmnopqrstuvwxyz"}
+
+    _ACCD_OPEN["uid_to_embed"].clear()
+    _ACCD_OPEN["chain_to_embed"].clear()
+    _ACCD_OPEN["embed_meta"].clear()
+    _ACCD_OPEN["occupied"] = set()
+    _ACCD_OPEN["next_id"] = 0
+    _ACCD_OPEN["special_tensor"] = None
+
+    # 1) alphabet units per lang — g and gb get different seats
+    for lang, alpha in alphabets.items():
+        if lang in ("default",):
+            continue
+        if not isinstance(alpha, str):
+            continue
+        for i, unit in enumerate(_accd_unit_list_for_lang(lang, alpha)):
+            # identity: stable string; en single letters also keep int index for home 7,14,12,4
+            if lang == "en" and len(unit) == 1 and unit in "abcdefghijklmnopqrstuvwxyz":
+                ident = ord(unit) - ord("a")  # 0..25
+            else:
+                ident = f"{lang}:{unit}"
+            _accd_seat_unit(
+                ident, kind="lang", surface=unit,
+                id_index=i, preferred=None,  # sequential seat; no keyboard jump
+            )
+
+    special_ids = set(_ACCD_OPEN.get("special_id") or {})
+
+    # 2) code symbols — negative marker identity, sequential seats
+    markers = []
+    if T is not None:
+        for name in ("CODE_SYMBOL_MARKERS", "SYMBOL_MARKERS", "GLOBAL_SYMBOL_INDEX"):
+            v = getattr(T, name, None)
+            if isinstance(v, dict) and v:
+                markers = list(v.items())
+                break
+            if isinstance(v, (list, tuple)) and v:
+                markers = [(m, m) for m in v]
+                break
+    if not markers:
+        syms = list(r"{}[]()<>+-*/%=&|^\~!?:;@#$'\"`.,")
+        markers = [(-(100 + i), ch) for i, ch in enumerate(syms)]
+    for mid, surface in markers:
+        try:
+            neg = int(mid)
+        except Exception:
+            neg = -(abs(hash(str(mid)) % 100000) + 1)
+        if neg >= 0:
+            neg = -abs(neg) if neg != 0 else -1
+        ident = f"sym:{neg}"
+        if ident in special_ids or f"{abs(neg):04d}" in special_ids:
+            continue
+        _accd_seat_unit(ident, kind="code", surface=str(surface), id_index=None, preferred=None)
+
+    # 3) digits as content — NOT specials 0000-0004
+    for d in range(10):
+        ident = f"dig:{d:03d}"
+        _accd_seat_unit(ident, kind="number", surface=str(d), id_index=None, preferred=None)
+
+    print("[open_chain] digraph seed next_id=", _ACCD_OPEN["next_id"])
+    # prove g != gb when yo present
+    g = _ACCD_OPEN["uid_to_embed"].get("yo:g")
+    gb = _ACCD_OPEN["uid_to_embed"].get("yo:gb")
+    print("[open_chain] yo:g", g, "yo:gb", gb, "distinct", g != gb if g is not None and gb is not None else "n/a")
+
+def _accd_units_for_token(token_str, lang="en"):
+    T = _accd_import_tokenizer()
+    s = str(token_str or "").strip()
+    if not s:
+        return []
+    code = "en"
+    if T is not None and hasattr(T, "normalize_lang"):
+        try:
+            code = T.normalize_lang(lang)
+        except Exception:
+            code = str(lang or "en").lower().split("-")[0]
+    else:
+        code = str(lang or "en").lower().split("-")[0]
+    alpha = "abcdefghijklmnopqrstuvwxyz"
+    if T is not None:
+        alphabets = getattr(T, "ALPHABETS", None) or {}
+        if isinstance(alphabets, dict):
+            alpha = alphabets.get(code) or alphabets.get("en") or alpha
+    parts = _accd_match_units(s, code, alpha)
+    out = []
+    for part in parts:
+        if part.isdigit() and len(part) == 1:
+            out.append((f"dig:{int(part):03d}", part))
+            continue
+        if code == "en" and len(part) == 1 and part in "abcdefghijklmnopqrstuvwxyz":
+            out.append((ord(part) - ord("a"), part))
+        else:
+            key = f"{code}:{part}"
+            if key in _ACCD_OPEN["uid_to_embed"] or part in _accd_unit_list_for_lang(code, alpha):
+                out.append((key if code != "en" or len(part) > 1 else (ord(part) - ord("a") if len(part) == 1 else key), part))
+            else:
+                # seat on the fly sequential
+                ident = key if not (code == "en" and len(part) == 1) else ord(part) - ord("a")
+                out.append((ident, part))
+    return out
+
+print("[open_chain] digraph seed + longest-match units rebound")
+
+
+# ACCD-SPECIAL-LOCAL
+# Specials: markers 0000-0004 only → special emb rows 0-4. Never content next_id+k.
+# Content table size = next_id only. No fixed 8192.
+
+def _accd_bind_special_tensors():
+    st = {m: i for i, m in enumerate(["0000", "0001", "0002", "0003", "0004"])}
+    _ACCD_OPEN["special_tensor"] = st
+    _ACCD_OPEN["special_only"] = True
+    return st
+
+def _accd_special_tensor(marker: str) -> int:
+    st = _ACCD_OPEN.get("special_tensor") or _accd_bind_special_tensors()
+    return int(st[str(marker)])
+
+# Rebind encode so tensor stream tags specials without mixing into content ids.
+# encode_records returns content ints for units; specials stored as negative sentinel
+# -(1+local) so a single LongTensor path can still run until model has dual emb:
+#   0000→-1, 0001→-2, 0002→-3, 0003→-4, 0004→-5
+# Training loop / model must map <0 → special_emb[-(id)-1]. Content never uses negatives.
+
+_ACCD_SPECIAL_SENTINEL = True
+
+def _accd_special_to_tensor_id(marker: str) -> int:
+    loc = _accd_special_tensor(marker)
+    return -(loc + 1)
+
+def _accd_is_special_tensor_id(tid: int) -> bool:
+    return int(tid) < 0
+
+def _accd_special_local_from_tensor_id(tid: int) -> int:
+    return (-int(tid)) - 1
+
+print("[open_chain] specials local 0-4 only; content table = next_id; no 8192; no next_id+k specials")
+
+# ACCD-ENCODE-SENTINEL
+_orig_accd_special_tensor = _accd_special_tensor
+
+def _accd_special_tensor(marker: str) -> int:
+    """Return negative sentinel for specials so they never take content rows."""
+    loc = _accd_bind_special_tensors()[str(marker)]
+    return -(int(loc) + 1)
+
+print("[open_chain] encode specials → negative sentinel; content seats untouched")

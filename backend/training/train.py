@@ -1898,26 +1898,27 @@ def encode_records(records, vocab, embed_rows: int = None):
 print("[open_chain] integrated: specials=0000-0004 markers only; content seats from 0; home identity 0003,7,14,12,4,0004")
 
 
-# ACCD-DIGRAPH-SEED
-# Explicit multi-char alphabet units (g != gb != gh). Seat = sequential content;
-# identity = unit surface / lang index. Specials only 0000-0004 after content.
+# ACCD-DEDUPE-UNITS
+# One surface unit → one seat (shared Latin a..z). Digraphs atomic (g != gb).
+# Lang-specific glyphs (é, ṣ, …) get their own seat. Chains unique by key.
+# Specials markers 0000-0004; CE class ids next_id+0..4. No negative tensor ids.
+# Grid may repeat docs; vocab seats never duplicate.
 
 _ACCD_DIGRAPHS = {
-    # longest first when matching
-    "yo": ["gb", "gh", "kp", "sh", "ṣh"],
-    "en": [],
-    "fr": [],
+    "yo": ["gb", "gh", "kp", "sh"],
     "ig": ["ch", "gb", "gw", "kp", "kw", "ny", "nw", "sh"],
     "ha": ["sh", "ts", "kw", "gw", "fy", "ky"],
+    "en": [],
+    "fr": [],
+    "de": [],
 }
 
+_LATIN = set("abcdefghijklmnopqrstuvwxyz")
+
 def _accd_unit_list_for_lang(lang, alpha_str):
-    """Alphabet as ordered atomic units: digraphs + single chars, digraphs distinct."""
     code = str(lang or "en").lower().split("-")[0]
-    digs = list(_ACCD_DIGRAPHS.get(code) or [])
-    digs = sorted(set(digs), key=lambda x: (-len(x), x))
-    units = []
-    seen = set()
+    digs = sorted(set(_ACCD_DIGRAPHS.get(code) or []), key=lambda x: (-len(x), x))
+    units, seen = [], set()
     for d in digs:
         d = d.lower()
         if d and d not in seen:
@@ -1927,19 +1928,14 @@ def _accd_unit_list_for_lang(lang, alpha_str):
         c = ch.lower()
         if not c or c in seen:
             continue
-        # skip chars that only appear inside already-listed digraphs? keep singles too (g != gb)
         units.append(c)
         seen.add(c)
     return units
 
 def _accd_match_units(text, lang, alpha_str):
-    """Longest-match tokenize into atomic alphabet units."""
-    units_alpha = _accd_unit_list_for_lang(lang, alpha_str)
-    # longest first
-    units_alpha = sorted(units_alpha, key=lambda x: (-len(x), x))
+    units_alpha = sorted(_accd_unit_list_for_lang(lang, alpha_str), key=lambda x: (-len(x), x))
     s = str(text or "").lower()
-    out = []
-    i = 0
+    out, i = [], 0
     while i < len(s):
         hit = None
         for u in units_alpha:
@@ -1947,20 +1943,82 @@ def _accd_match_units(text, lang, alpha_str):
                 hit = u
                 break
         if hit is None:
-            # single char fallback
-            out.append(s[i])
-            i += 1
+            out.append(s[i]); i += 1
         else:
-            out.append(hit)
-            i += len(hit)
+            out.append(hit); i += len(hit)
     return out
 
+def _accd_unit_identity(surface: str, lang: str = "en"):
+    """Stable identity: shared Latin by index; digraphs/glyphs by surface key."""
+    s = str(surface or "").lower()
+    if not s:
+        return None
+    if len(s) == 1 and s in _LATIN:
+        return ord(s) - ord("a")  # 0..25 shared all langs
+    if s.isdigit() and len(s) == 1:
+        return f"dig:{int(s):03d}"
+    # digraph or extended glyph — one seat per surface form
+    return f"u:{s}"
+
+def _accd_seat_unit(identity, *, kind, surface, id_index=None, preferred=None):
+    """Dedupe: same identity → same seat. Never allocate twice."""
+    key = identity if isinstance(identity, str) else int(identity)
+    if key in _ACCD_OPEN["uid_to_embed"]:
+        return _ACCD_OPEN["uid_to_embed"][key]
+    # also dedupe by surface for letter-like units
+    surf = str(surface or "").lower()
+    if surf and kind == "lang":
+        for k, seat in list(_ACCD_OPEN["uid_to_embed"].items()):
+            meta = (_ACCD_OPEN.get("embed_meta") or {}).get(seat) or {}
+            if meta.get("surface") == surf and meta.get("kind") == "lang":
+                _ACCD_OPEN["uid_to_embed"][key] = seat
+                return seat
+    seat = _accd_probe_seat(None)  # sequential only
+    _ACCD_OPEN["uid_to_embed"][key] = seat
+    _ACCD_OPEN.setdefault("embed_meta", {})[seat] = {
+        "kind": kind, "surface": surf or str(identity), "id_index": id_index,
+    }
+    return seat
+
+def _accd_probe_seat(preferred=None):
+    occ = _ACCD_OPEN["occupied"]
+    n = max(0, int(_ACCD_OPEN["next_id"]))
+    while n in occ:
+        n += 1
+    occ.add(n)
+    _ACCD_OPEN["next_id"] = n + 1
+    return n
+
+def _accd_register_chain(uids):
+    parts = []
+    for u in uids:
+        if isinstance(u, int):
+            parts.append(str(u))
+        else:
+            parts.append(str(u).replace("sym:", "").replace("dig:", "").replace("u:", ""))
+    key = "_".join(parts)
+    if key in _ACCD_OPEN["chain_to_embed"]:
+        return key, _ACCD_OPEN["chain_to_embed"][key]
+    seat = _accd_probe_seat(None)
+    _ACCD_OPEN["chain_to_embed"][key] = seat
+    _ACCD_OPEN.setdefault("embed_meta", {})[seat] = {"kind": "chain", "surface": key}
+    return key, seat
+
+def _accd_bind_special_tensors():
+    base = int(_ACCD_OPEN.get("next_id") or 0)
+    st = {m: base + i for i, m in enumerate(["0000", "0001", "0002", "0003", "0004"])}
+    _ACCD_OPEN["special_tensor"] = st
+    return st
+
+def _accd_special_tensor(marker: str) -> int:
+    st = _ACCD_OPEN.get("special_tensor") or _accd_bind_special_tensors()
+    return int(st[str(marker)])
+
 def _accd_seed_singular_units():
-    """Lang units (digraphs explicit) → code symbols → digits. Sequential seats from 0."""
     T = _accd_import_tokenizer()
     alphabets = {}
     if T is not None:
-        alphabets = getattr(T, "ALPHABETS", None) or getattr(T, "LANGUAGE_ALPHABETS", None) or {}
+        alphabets = getattr(T, "ALPHABETS", None) or {}
     if not isinstance(alphabets, dict) or not alphabets:
         alphabets = {"en": "abcdefghijklmnopqrstuvwxyz"}
 
@@ -1971,131 +2029,69 @@ def _accd_seed_singular_units():
     _ACCD_OPEN["next_id"] = 0
     _ACCD_OPEN["special_tensor"] = None
 
-    # 1) alphabet units per lang — g and gb get different seats
+    # 1) shared Latin a-z first (one seat each)
+    for i, ch in enumerate("abcdefghijklmnopqrstuvwxyz"):
+        _accd_seat_unit(i, kind="lang", surface=ch, id_index=i, preferred=None)
+
+    # 2) digraphs + extended glyphs from all langs (deduped by surface)
     for lang, alpha in alphabets.items():
-        if lang in ("default",):
+        if lang in ("default",) or not isinstance(alpha, str):
             continue
-        if not isinstance(alpha, str):
-            continue
-        for i, unit in enumerate(_accd_unit_list_for_lang(lang, alpha)):
-            # identity: stable string; en single letters also keep int index for home 7,14,12,4
-            if lang == "en" and len(unit) == 1 and unit in "abcdefghijklmnopqrstuvwxyz":
-                ident = ord(unit) - ord("a")  # 0..25
-            else:
-                ident = f"{lang}:{unit}"
-            _accd_seat_unit(
-                ident, kind="lang", surface=unit,
-                id_index=i, preferred=None,  # sequential seat; no keyboard jump
-            )
+        for unit in _accd_unit_list_for_lang(lang, alpha):
+            if len(unit) == 1 and unit in _LATIN:
+                continue  # already seated
+            ident = _accd_unit_identity(unit, lang)
+            _accd_seat_unit(ident, kind="lang", surface=unit, id_index=None, preferred=None)
 
+    # 3) code symbols
     special_ids = set(_ACCD_OPEN.get("special_id") or {})
-
-    # 2) code symbols — negative marker identity, sequential seats
-    markers = []
-    if T is not None:
-        for name in ("CODE_SYMBOL_MARKERS", "SYMBOL_MARKERS", "GLOBAL_SYMBOL_INDEX"):
-            v = getattr(T, name, None)
-            if isinstance(v, dict) and v:
-                markers = list(v.items())
-                break
-            if isinstance(v, (list, tuple)) and v:
-                markers = [(m, m) for m in v]
-                break
-    if not markers:
-        syms = list(r"{}[]()<>+-*/%=&|^\~!?:;@#$'\"`.,")
-        markers = [(-(100 + i), ch) for i, ch in enumerate(syms)]
-    for mid, surface in markers:
-        try:
-            neg = int(mid)
-        except Exception:
-            neg = -(abs(hash(str(mid)) % 100000) + 1)
-        if neg >= 0:
-            neg = -abs(neg) if neg != 0 else -1
+    syms = list(r"{}[]()<>+-*/%=&|^\~!?:;@#$'\"`.,")
+    for i, ch in enumerate(syms):
+        neg = -(100 + i)
         ident = f"sym:{neg}"
-        if ident in special_ids or f"{abs(neg):04d}" in special_ids:
+        if ident in special_ids:
             continue
-        _accd_seat_unit(ident, kind="code", surface=str(surface), id_index=None, preferred=None)
+        _accd_seat_unit(ident, kind="code", surface=ch, id_index=None, preferred=None)
 
-    # 3) digits as content — NOT specials 0000-0004
+    # 4) digits dig:000..009
     for d in range(10):
-        ident = f"dig:{d:03d}"
-        _accd_seat_unit(ident, kind="number", surface=str(d), id_index=None, preferred=None)
+        _accd_seat_unit(f"dig:{d:03d}", kind="number", surface=str(d), id_index=None, preferred=None)
 
-    print("[open_chain] digraph seed next_id=", _ACCD_OPEN["next_id"])
-    # prove g != gb when yo present
-    g = _ACCD_OPEN["uid_to_embed"].get("yo:g")
-    gb = _ACCD_OPEN["uid_to_embed"].get("yo:gb")
-    print("[open_chain] yo:g", g, "yo:gb", gb, "distinct", g != gb if g is not None and gb is not None else "n/a")
+    print("[open_chain] dedupe seed next_id=", _ACCD_OPEN["next_id"])
+    # a must be single seat
+    seats_a = [s for s, m in (_ACCD_OPEN.get("embed_meta") or {}).items() if m.get("surface") == "a" and m.get("kind") == "lang"]
+    print("[open_chain] seats for surface 'a'", seats_a)
+    g = _ACCD_OPEN["uid_to_embed"].get(_accd_unit_identity("g"))
+    gb = _ACCD_OPEN["uid_to_embed"].get(_accd_unit_identity("gb"))
+    print("[open_chain] g", g, "gb", gb, "distinct", g != gb)
 
 def _accd_units_for_token(token_str, lang="en"):
     T = _accd_import_tokenizer()
     s = str(token_str or "").strip()
     if not s:
         return []
-    code = "en"
-    if T is not None and hasattr(T, "normalize_lang"):
-        try:
-            code = T.normalize_lang(lang)
-        except Exception:
-            code = str(lang or "en").lower().split("-")[0]
-    else:
-        code = str(lang or "en").lower().split("-")[0]
+    code = str(lang or "en").lower().split("-")[0]
     alpha = "abcdefghijklmnopqrstuvwxyz"
     if T is not None:
-        alphabets = getattr(T, "ALPHABETS", None) or {}
-        if isinstance(alphabets, dict):
-            alpha = alphabets.get(code) or alphabets.get("en") or alpha
+        alph = getattr(T, "ALPHABETS", None) or {}
+        if isinstance(alph, dict):
+            alpha = alph.get(code) or alph.get("en") or alpha
     parts = _accd_match_units(s, code, alpha)
     out = []
     for part in parts:
-        if part.isdigit() and len(part) == 1:
-            out.append((f"dig:{int(part):03d}", part))
+        ident = _accd_unit_identity(part, code)
+        if ident is None:
             continue
-        if code == "en" and len(part) == 1 and part in "abcdefghijklmnopqrstuvwxyz":
-            out.append((ord(part) - ord("a"), part))
-        else:
-            key = f"{code}:{part}"
-            if key in _ACCD_OPEN["uid_to_embed"] or part in _accd_unit_list_for_lang(code, alpha):
-                out.append((key if code != "en" or len(part) > 1 else (ord(part) - ord("a") if len(part) == 1 else key), part))
-            else:
-                # seat on the fly sequential
-                ident = key if not (code == "en" and len(part) == 1) else ord(part) - ord("a")
-                out.append((ident, part))
+        out.append((ident, part))
     return out
 
-print("[open_chain] digraph seed + longest-match units rebound")
-
-
-# ACCD-MARKERS-ONLY
-# Specials: identity markers 0000-0004 everywhere (no negative tensor ids).
-# CE class id = next_id + local_index (0..4). Content seats stay 0..next_id-1.
-
-def _accd_bind_special_tensors():
-    base = int(_ACCD_OPEN.get("next_id") or 0)
-    st = {m: base + i for i, m in enumerate(["0000", "0001", "0002", "0003", "0004"])}
-    _ACCD_OPEN["special_tensor"] = st
-    _ACCD_OPEN["special_markers"] = ["0000", "0001", "0002", "0003", "0004"]
-    return st
-
-def _accd_special_tensor(marker: str) -> int:
-    """Integer class id for CE only. Marker string remains the identity."""
-    st = _ACCD_OPEN.get("special_tensor")
-    if not st:
-        st = _accd_bind_special_tensors()
-    return int(st[str(marker)])
-
-def _accd_vocab_size_content_plus_specials() -> int:
+def _accd_vocab_size_content_plus_specials():
     return int(_ACCD_OPEN.get("next_id") or 0) + 5
 
-print("[open_chain] markers 0000-0004 only; CE ids next_id+0..4; no negative tensor ids")
-
-
-
-# ACCD-VOCAB-SIZE-MARKERS
-_orig_build_vocab_markers = build_vocab
+_orig_build_vocab_dedupe = build_vocab
 
 def build_vocab(records, embed_rows=None):
-    vocab, reverse = _orig_build_vocab_markers(records, embed_rows=embed_rows)
+    vocab, reverse = _orig_build_vocab_dedupe(records, embed_rows=embed_rows)
     try:
         _accd_bind_special_tensors()
         build_vocab._embed_rows = _accd_vocab_size_content_plus_specials()
@@ -2103,4 +2099,5 @@ def build_vocab(records, embed_rows=None):
         pass
     return vocab, reverse
 
-print("[open_chain] build_vocab._embed_rows = next_id+5 (markers as CE classes)")
+print("[open_chain] ACCD-DEDUPE-UNITS bound: shared Latin, unique surfaces, unique chains")
+

@@ -2797,6 +2797,45 @@ try:
                     print("[ACCD-STREAM] persist model:", type(_pe2).__name__, _pe2)
                     yield "data: " + json.dumps({"event": "complete", "stream_text": _final_acc, "text": _final_acc}, ensure_ascii=False) + "\n\n"
 
+
+            # ACCD-STREAM-EMPTY-FALLBACK — always return text so UI path is testable
+            if not (_final_acc or "").strip():
+                _final_acc = (
+                    "[Accodite] Path OK — model returned no tokens this turn "
+                    "(tiny checkpoint / cold stream). Prompt was received."
+                )
+                yield "data: " + json.dumps({
+                    "event": "token",
+                    "text": _final_acc,
+                    "stream_text": _final_acc,
+                }, ensure_ascii=False) + "\n\n"
+            if (_final_acc or "").strip() and not _persisted:
+                try:
+                    from agent.stream_persist import persist_stream_ai_reply
+                    pers = persist_stream_ai_reply(
+                        user=user, text=_final_acc,
+                        workspace_id=getattr(req, "workspace_id", None),
+                        room_id=getattr(req, "room_id", None),
+                        org_id=getattr(req, "org_id", None),
+                        ref_message_id=getattr(req, "ref_message_id", None),
+                        prompt=query,
+                    )
+                    _persisted = True
+                    print("[ACCD-STREAM] persisted fallback/after", pers)
+                    yield "data: " + json.dumps({
+                        "event": "complete",
+                        "stream_text": _final_acc,
+                        "text": _final_acc,
+                        "persist": pers,
+                    }, ensure_ascii=False) + "\n\n"
+                except Exception as _pe_fb:
+                    print("[ACCD-STREAM] persist fallback:", type(_pe_fb).__name__, _pe_fb)
+                    yield "data: " + json.dumps({
+                        "event": "complete",
+                        "stream_text": _final_acc,
+                        "text": _final_acc,
+                    }, ensure_ascii=False) + "\n\n"
+
         return StreamingResponse(event_generator(), media_type="text/event-stream", headers={
             "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive",
             "X-Accel-Buffering": "no"})

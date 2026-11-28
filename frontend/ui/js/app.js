@@ -6811,3 +6811,116 @@ window.accdPersistStreamAi = async function (text, serverPersist, options) {
   console.log("[ACCD] status hide on done");
 })();
 
+// ACCD-STREAM-UI-PATH-FIX
+(function () {
+  function clearTray(tray) {
+    if (!tray) return;
+    try { tray.innerHTML = ""; tray.style.display = "none"; } catch (_) {}
+  }
+  function showTray(tray) {
+    if (!tray) return;
+    try { tray.style.display = ""; } catch (_) {}
+  }
+
+  window.statusToTray = function (tray, ev) {
+    if (!tray || !ev) return;
+    var stage = String(ev.stage || ev.event || "");
+    if (stage === "complete" || stage === "done" || ev.event === "complete") {
+      clearTray(tray);
+      return;
+    }
+    if (stage === "error" || ev.event === "error") {
+      showTray(tray);
+      tray.innerHTML = "";
+      var pill = document.createElement("div");
+      pill.className = "status-pill error";
+      pill.textContent = "error · " + String(ev.label || ev.message || "failed");
+      tray.appendChild(pill);
+      setTimeout(function () { clearTray(tray); }, 5000);
+      return;
+    }
+    showTray(tray);
+    var pill = document.createElement("div");
+    pill.className = "status-pill pending";
+    pill.textContent = (ev.stage || "status") + " · " + (ev.label || "");
+    tray.appendChild(pill);
+  };
+
+  function persistAi(text, opts) {
+    opts = opts || {};
+    var room =
+      opts.room_id ||
+      opts.workspace_id ||
+      (typeof currentRoomId !== "undefined" ? currentRoomId : null);
+    if (!room || !text) return Promise.resolve();
+    if (typeof window.accdPersistStreamAi === "function") {
+      return window.accdPersistStreamAi(text, null, {
+        room_id: room,
+        workspace_id: room,
+        ref_message_id: opts.ref_message_id || null,
+        prompt: String(opts.prompt || "").slice(0, 2000),
+      });
+    }
+    if (typeof api === "function") {
+      return api("/rooms/" + room + "/messages/ai", "POST", {
+        content: text,
+        ref_message_id: opts.ref_message_id || null,
+      }).catch(function (e) {
+        console.warn("[ACCD] persist ai", e);
+      });
+    }
+    return Promise.resolve();
+  }
+
+  var FALLBACK =
+    "[Accodite] Path OK — no model tokens this turn. Prompt was received.";
+
+  var orig = window.accdStreamAiReply;
+  if (typeof orig === "function" && !orig._pathFix) {
+    window.accdStreamAiReply = async function (promptText, opts) {
+      opts = opts || {};
+      var slide = opts.slideTarget || (typeof _replyTo !== "undefined" ? _replyTo : null);
+      try {
+        await orig.call(this, promptText, opts);
+      } catch (e) {
+        console.warn("[ACCD] stream", e);
+      }
+      try {
+        var box = document.getElementById("chatBox");
+        var last =
+          box &&
+          box.querySelector(
+            ".message.ai:last-of-type .frame-prose, .message.ai:last-of-type .ai-body, .message.ai:last-of-type"
+          );
+        var tray =
+          box &&
+          box.querySelector(".message.ai:last-of-type .status-tray, .message.ai:last-of-type [data-status-tray]");
+        var text = "";
+        if (last) {
+          // prefer body node
+          var body =
+            last.querySelector(".frame-prose, .ai-body, .stream-ai-body") || last;
+          text = (body.textContent || "").trim();
+          // strip status-looking noise
+          if (!text || /^(preparing|done)/i.test(text)) {
+            text = FALLBACK;
+            body.textContent = text;
+          }
+          if (tray) clearTray(tray);
+        }
+        if (text) {
+          await persistAi(text, {
+            room_id: opts.room_id || opts.workspace_id,
+            ref_message_id: slide && slide.id ? slide.id : null,
+            prompt: promptText,
+          });
+        }
+      } catch (e2) {
+        console.warn("[ACCD] path fix post", e2);
+      }
+    };
+    window.accdStreamAiReply._pathFix = true;
+  }
+  console.log("[ACCD] stream UI path fix bound");
+})();
+

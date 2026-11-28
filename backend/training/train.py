@@ -2066,46 +2066,41 @@ def _accd_units_for_token(token_str, lang="en"):
 print("[open_chain] digraph seed + longest-match units rebound")
 
 
-# ACCD-SPECIAL-LOCAL
-# Specials: markers 0000-0004 only → special emb rows 0-4. Never content next_id+k.
-# Content table size = next_id only. No fixed 8192.
+# ACCD-MARKERS-ONLY
+# Specials: identity markers 0000-0004 everywhere (no negative tensor ids).
+# CE class id = next_id + local_index (0..4). Content seats stay 0..next_id-1.
 
 def _accd_bind_special_tensors():
-    st = {m: i for i, m in enumerate(["0000", "0001", "0002", "0003", "0004"])}
+    base = int(_ACCD_OPEN.get("next_id") or 0)
+    st = {m: base + i for i, m in enumerate(["0000", "0001", "0002", "0003", "0004"])}
     _ACCD_OPEN["special_tensor"] = st
-    _ACCD_OPEN["special_only"] = True
+    _ACCD_OPEN["special_markers"] = ["0000", "0001", "0002", "0003", "0004"]
     return st
 
 def _accd_special_tensor(marker: str) -> int:
-    st = _ACCD_OPEN.get("special_tensor") or _accd_bind_special_tensors()
+    """Integer class id for CE only. Marker string remains the identity."""
+    st = _ACCD_OPEN.get("special_tensor")
+    if not st:
+        st = _accd_bind_special_tensors()
     return int(st[str(marker)])
 
-# Rebind encode so tensor stream tags specials without mixing into content ids.
-# encode_records returns content ints for units; specials stored as negative sentinel
-# -(1+local) so a single LongTensor path can still run until model has dual emb:
-#   0000→-1, 0001→-2, 0002→-3, 0003→-4, 0004→-5
-# Training loop / model must map <0 → special_emb[-(id)-1]. Content never uses negatives.
+def _accd_vocab_size_content_plus_specials() -> int:
+    return int(_ACCD_OPEN.get("next_id") or 0) + 5
 
-_ACCD_SPECIAL_SENTINEL = True
+print("[open_chain] markers 0000-0004 only; CE ids next_id+0..4; no negative tensor ids")
 
-def _accd_special_to_tensor_id(marker: str) -> int:
-    loc = _accd_special_tensor(marker)
-    return -(loc + 1)
 
-def _accd_is_special_tensor_id(tid: int) -> bool:
-    return int(tid) < 0
 
-def _accd_special_local_from_tensor_id(tid: int) -> int:
-    return (-int(tid)) - 1
+# ACCD-VOCAB-SIZE-MARKERS
+_orig_build_vocab_markers = build_vocab
 
-print("[open_chain] specials local 0-4 only; content table = next_id; no 8192; no next_id+k specials")
+def build_vocab(records, embed_rows=None):
+    vocab, reverse = _orig_build_vocab_markers(records, embed_rows=embed_rows)
+    try:
+        _accd_bind_special_tensors()
+        build_vocab._embed_rows = _accd_vocab_size_content_plus_specials()
+    except Exception:
+        pass
+    return vocab, reverse
 
-# ACCD-ENCODE-SENTINEL
-_orig_accd_special_tensor = _accd_special_tensor
-
-def _accd_special_tensor(marker: str) -> int:
-    """Return negative sentinel for specials so they never take content rows."""
-    loc = _accd_bind_special_tensors()[str(marker)]
-    return -(int(loc) + 1)
-
-print("[open_chain] encode specials → negative sentinel; content seats untouched")
+print("[open_chain] build_vocab._embed_rows = next_id+5 (markers as CE classes)")

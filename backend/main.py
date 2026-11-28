@@ -200,15 +200,9 @@ def _find_model_asset(name: str) -> str:
 
 
 def load_model_if_exists():
-    """Platform weights from ACCD_MODEL_DIR (HF-filled). Fixed embed table ACCD_EMBED_ROWS."""
+    """Platform weights from ACCD_MODEL_DIR (HF pull). Size/geometry from checkpoint — not fixed 8192."""
     global model, tokenizer_vocab, reverse_vocab
-    embed_rows = int(os.environ.get("ACCD_EMBED_ROWS", "8192"))
-    try:
-        embed_rows = max(8, embed_rows)
-    except Exception:
-        embed_rows = 8192
 
-    # Prefer vocab then weights; accept fp16 filename
     vocab_path = _find_model_asset("tokenizer_vocab.json")
     weights_path = _find_model_asset("companion_model.pth")
     if not os.path.isfile(weights_path):
@@ -232,14 +226,12 @@ def load_model_if_exists():
                 }
         print(f"[ACCD] vocab loaded from {vocab_path} size={len(tokenizer_vocab)}")
     else:
-        tokenizer_vocab = {"<pad>": 0, "<unk>": 1, "<start>": 2, "<end>": 3}
-        reverse_vocab = {0: "<pad>", 1: "<unk>", 2: "<start>", 3: "<end>"}
-        print("[ACCD] vocab missing; using specials only")
+        tokenizer_vocab = {"0000": 0, "0001": 1, "0002": 2, "0003": 3, "0004": 4}
+        reverse_vocab = {0: "0000", 1: "0001", 2: "0002", 3: "0003", 4: "0004"}
+        print("[ACCD] vocab missing; markers only")
 
     if os.path.isfile(weights_path) and TORCH_AVAILABLE:
         try:
-            # ALWAYS table size = embed rows (train contract), never len(vocab)
-            model = MiniCompanionAI(vocab_size=embed_rows)
             raw = torch.load(weights_path, map_location=device)
             state = raw
             if isinstance(raw, dict):
@@ -247,29 +239,59 @@ def load_model_if_exists():
                     state = raw["model_state_dict"]
                 elif "state_dict" in raw:
                     state = raw["state_dict"]
-            # drop unexpected prefixes
             if isinstance(state, dict):
                 cleaned = {}
                 for k, v in state.items():
                     nk = k[6:] if k.startswith("module.") else k
                     cleaned[nk] = v
                 state = cleaned
+
+            # Geometry from checkpoint (tiny open-chain: e.g. [V, 32])
+            vocab_size = None
+            d_model_ck = None
+            for k, v in (state.items() if isinstance(state, dict) else []):
+                if "token_embedding" in k and hasattr(v, "shape") and len(v.shape) == 2:
+                    vocab_size = int(v.shape[0])
+                    d_model_ck = int(v.shape[1])
+                    break
+            if not vocab_size:
+                raise RuntimeError("no token_embedding in checkpoint")
+
+            d_model = int(os.environ.get("ACCD_D_MODEL") or d_model_ck or 32)
+            n_heads = int(os.environ.get("ACCD_N_HEADS") or "4")
+            n_layers = int(os.environ.get("ACCD_N_LAYERS") or "2")
+            d_ff = int(os.environ.get("ACCD_D_FF") or "128")
+            # head_dim must be even for RoPE
+            if d_model % n_heads != 0 or (d_model // n_heads) % 2 != 0:
+                n_heads = 4 if d_model % 4 == 0 else 2
+            print(
+                f"[ACCD] building MiniCompanionAI vocab={vocab_size} "
+                f"d_model={d_model} heads={n_heads} layers={n_layers} d_ff={d_ff}"
+            )
+            model = MiniCompanionAI(
+                vocab_size=vocab_size,
+                d_model=d_model,
+                n_heads=n_heads,
+                n_layers=n_layers,
+                d_ff=d_ff,
+            )
             missing, unexpected = model.load_state_dict(state, strict=False)
             if missing:
                 print("[ACCD] load missing keys sample", list(missing)[:5])
             if unexpected:
                 print("[ACCD] load unexpected keys sample", list(unexpected)[:5])
             model.to(device)
-            # optional half on CPU-poor hosts
             if os.environ.get("ACCD_MODEL_HALF", "0") in ("1", "true", "True"):
                 try:
                     model = model.half()
                 except Exception as _h:
                     print("[ACCD] half skip", _h)
             model.eval()
+            # expose for encode (open-chain size, not 8192)
+            os.environ["ACCD_EMBED_ROWS"] = str(vocab_size)
             print(
                 f"[ACCD] model loaded from {weights_path} "
-                f"embed_rows={embed_rows} device={device}"
+                f"vocab_size={vocab_size} d_model={d_model} device={device}"
             )
         except Exception as e:
             model = None
@@ -365,8 +387,9 @@ def _accd_token_to_row(token_str: str, lang: str = "en") -> int:
 def encode_text(text: str, lang: str = "en") -> List[int]:
     """Encode like train: each token → chain identity → embed row (not string-only vocab)."""
     tokens = tokenize(text, lang)
-    start_id = int((tokenizer_vocab or {}).get("<start>", 2))
-    end_id = int((tokenizer_vocab or {}).get("<end>", 3))
+    tv = tokenizer_vocab or {}
+    start_id = int(tv.get("0003", tv.get("<start>", 2)))
+    end_id = int(tv.get("0004", tv.get("<end>", 3)))
     ids = [start_id]
     for t in tokens:
         if not isinstance(t, dict):

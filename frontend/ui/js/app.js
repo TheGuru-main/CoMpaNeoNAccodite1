@@ -6315,16 +6315,25 @@ window.accdPersistStreamAi = async function (text, serverPersist, options) {
     var eye = document.getElementById("btnAttachEye");
     var tray = document.getElementById("wsAttachTray");
     var note = document.getElementById("wsAttachNote");
-    if (!eye || !tray || eye.dataset.bound) return;
+    if (!eye || !tray) return;
+    if (eye.dataset.bound === "1") return;
     eye.dataset.bound = "1";
-    eye.addEventListener("click", function () {
+    eye.style.cursor = "pointer";
+    eye.style.pointerEvents = "auto";
+    eye.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
       var open = tray.classList.toggle("open");
       eye.setAttribute("aria-expanded", open ? "true" : "false");
       if (note) note.classList.toggle("open", open);
-    });
+      tray.style.display = open ? "flex" : "";
+      tray.style.pointerEvents = open ? "auto" : "";
+    }, { passive: false });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go);
   else go();
+  setTimeout(go, 400);
+  setTimeout(go, 1200);
 })();
 
 // ACCD-VOICE-REC-BAR

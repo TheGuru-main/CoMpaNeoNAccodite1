@@ -2587,3 +2587,163 @@ body:not(.logged-in) .bottom-nav-fixed { display: none !important; }
     min-height: 30px !important;
 }
 
+
+/* ACCD-COMPOSER-UI-FIX
+   - shrink text field
+   - enlarge all composer buttons (eye, mic, attach, send)
+   - eye tray open + clickable
+   - chat scrolls full height; input fixed at bottom
+*/
+
+#mainScreen {
+    display: flex !important;
+    flex-direction: column !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    max-height: 100dvh !important;
+    overflow: hidden !important;
+}
+
+#mainScreen > .chat-box,
+#chatBox.chat-box {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-y !important;
+    padding-bottom: 0.5rem !important;
+}
+
+#mainScreen > .input-area,
+#inputArea.input-area {
+    flex: 0 0 auto !important;
+    position: sticky !important;
+    bottom: 0 !important;
+    z-index: 40 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 0.4rem 0.55rem calc(0.4rem + env(safe-area-inset-bottom, 0px)) !important;
+    background: rgba(24, 24, 27, 0.96) !important;
+    border-top: 1px solid rgba(214, 198, 168, 0.28) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.35rem !important;
+}
+
+.ws-composer-box {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.35rem !important;
+    width: 100% !important;
+}
+
+.ws-composer-tools {
+    display: flex !important;
+    align-items: center !important;
+    gap: 0.4rem !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+}
+
+/* larger action buttons */
+.input-area .attach-btn,
+.input-area .icon-btn,
+.input-area .send-btn,
+#btnAttachEye,
+#btnMic,
+#btnVoiceCall,
+#btnVideoCall,
+#btnAttachImage,
+#btnAttachFile,
+#btnShareVideo,
+#btnShareRepo,
+#btnSend {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+    border-radius: 12px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 1.05rem !important;
+    cursor: pointer !important;
+    pointer-events: auto !important;
+    flex: 0 0 auto !important;
+    touch-action: manipulation !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+}
+
+#btnAttachEye {
+    background: rgba(165, 243, 252, 0.12) !important;
+    border: 1px solid rgba(165, 243, 252, 0.45) !important;
+    color: #a5f3fc !important;
+}
+#btnAttachEye[aria-expanded="true"] {
+    background: rgba(165, 243, 252, 0.28) !important;
+    box-shadow: 0 0 0 2px rgba(165, 243, 252, 0.35) !important;
+}
+
+.input-area .send-btn,
+#btnSend {
+    background: #a5f3fc !important;
+    color: #14532d !important;
+    border: none !important;
+}
+
+/* smaller text field */
+.ws-input-row {
+    display: flex !important;
+    align-items: center !important;
+    gap: 0.4rem !important;
+    width: 100% !important;
+}
+
+#promptInput,
+.input-area input#promptInput {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    min-height: 40px !important;
+    height: 40px !important;
+    max-height: 40px !important;
+    padding: 0.35rem 0.75rem !important;
+    font-size: 0.92rem !important;
+    line-height: 1.25 !important;
+    border-radius: 12px !important;
+    box-sizing: border-box !important;
+}
+
+/* eye tray: hidden until .open; buttons large and tappable */
+.ws-attach-row {
+    display: none !important;
+    flex-wrap: wrap !important;
+    gap: 0.4rem !important;
+    width: 100% !important;
+    padding: 0.2rem 0 !important;
+    pointer-events: none !important;
+}
+.ws-attach-row.open {
+    display: flex !important;
+    pointer-events: auto !important;
+}
+.ws-attach-row.open .attach-btn,
+.ws-attach-row.open .icon-btn {
+    pointer-events: auto !important;
+    cursor: pointer !important;
+}
+
+.ws-attach-note {
+    display: none !important;
+    font-size: 0.72rem !important;
+    opacity: 0.75 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+.ws-attach-note.open,
+.ws-attach-row.open + .ws-attach-note {
+    display: block !important;
+}
+

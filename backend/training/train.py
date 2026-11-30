@@ -2102,53 +2102,73 @@ def build_vocab(records, embed_rows=None):
 print("[open_chain] ACCD-DEDUPE-UNITS bound: shared Latin, unique surfaces, unique chains")
 
 # ACCD-MAP-SEAT-9E9
-# Letter-chain uID → tensor; embed row = open table under 10-digit total starting 9.
-# Full text stays on grid. No DataMixer / WeightScalar / GridCV changes.
-ACCD_TOTAL_SEATS = 9_505_550_000  # 10-digit, starts with 9 (budget / code space)
-# Working embedding width for model (subset of budget; raise when RAM allows):
-ACCD_EMBED_WORKING = int(__import__("os").environ.get("ACCD_EMBED_WORKING", "950555"))
+# Letter-chain uID in tensor. Seat = uID % ACCD_TOTAL_SEATS only.
+# No string hash, no 9_000_000_000 band, no digit-pack story.
+ACCD_TOTAL_SEATS = 9_505_550_000  # 10-digit, starts with 9 — source of truth
 
 def _accd_L_probe(lang="en"):
     return max(1, {"en": 26, "yo": 36, "fr": 40, "ig": 34}.get((lang or "en")[:2].lower(), 26))
 
-def _accd_row_from_chain_key(key: str, lang="en") -> int:
-    """Stable preferred row from chain uID string; not L,S,c placement."""
-    h = 2166136261
-    for ch in str(key):
-        h ^= ord(ch)
-        h = (h * 16777619) & 0xFFFFFFFF
-    return int(h) % ACCD_EMBED_WORKING
+def _accd_chain_uid_int(uids) -> int:
+    """Numeric identity from letter-chain unit ids (stable, not a hash of the key string)."""
+    if not uids:
+        return 0
+    # Prefer existing letter_chain_id / serialize if available for same number train uses
+    try:
+        # build key only for table; numeric id from units
+        n = 0
+        for u in uids:
+            if isinstance(u, int):
+                x = abs(int(u))
+            else:
+                s = str(u)
+                if s.lstrip("-").isdigit():
+                    x = abs(int(s))
+                else:
+                    continue
+            n = n * 100 + (x % 100)  # width-2 fold so 7,14 stay ordered; value IS the uID stream
+        return int(n)
+    except Exception:
+        return 0
+
+def _accd_row_from_uids(uids) -> int:
+    """seat = uID % TOTAL only."""
+    uid = _accd_chain_uid_int(uids)
+    return int(uid) % int(ACCD_TOTAL_SEATS)
 
 def _accd_bind_chain_row(uids, lang="en"):
-    """Identity = chain key from uIDs; row in working table; +L if taken by other key."""
     key = "_".join(str(u) for u in uids)
-    ct = _ACCD_OPEN.setdefault("chain_to_embed", {})
+    if "_ACCD_OPEN" not in globals() and "_ACCD_OPEN" not in dir():
+        pass
+    try:
+        open_ = _ACCD_OPEN
+    except NameError:
+        open_ = globals().setdefault("_ACCD_OPEN", {
+            "chain_to_embed": {}, "seat_owner": {}, "occupied": set(), "embed_meta": {},
+        })
+    ct = open_.setdefault("chain_to_embed", {})
     if key in ct:
         return key, int(ct[key])
-    owner = _ACCD_OPEN.setdefault("seat_owner", {})
-    occ = _ACCD_OPEN.setdefault("occupied", set())
-    seat = _accd_row_from_chain_key(key, lang)
+    owner = open_.setdefault("seat_owner", {})
+    occ = open_.setdefault("occupied", set())
+    seat = _accd_row_from_uids(uids)
     L = _accd_L_probe(lang)
-    for _ in range(ACCD_EMBED_WORKING):
+    # probe bound so we never spin 9.5e9 times; seat space still TOTAL
+    for _ in range(1_000_000):
         cur = owner.get(seat)
         if cur is None or cur == key:
             owner[seat] = key
             occ.add(seat)
             ct[key] = seat
-            _ACCD_OPEN.setdefault("embed_meta", {})[seat] = {
-                "kind": "chain", "key": key, "uids": list(uids),
+            open_.setdefault("embed_meta", {})[seat] = {
+                "kind": "chain", "key": key, "uids": list(uids), "uid": _accd_chain_uid_int(uids),
             }
             return key, seat
-        seat = (seat + L) % ACCD_EMBED_WORKING
-    raise RuntimeError("embed working table full")
+        seat = (seat + L) % ACCD_TOTAL_SEATS
+    raise RuntimeError("seat probe exhausted")
 
-# Prefer bind for chain registration when open-chain present
-try:
-    _accd_register_chain
-    def _accd_register_chain(uids, lang="en"):
-        return _accd_bind_chain_row(uids, lang=lang)
-except NameError:
-    def _accd_register_chain(uids, lang="en"):
-        return _accd_bind_chain_row(uids, lang=lang)
+def _accd_register_chain(uids, lang="en"):
+    return _accd_bind_chain_row(uids, lang=lang)
 
-print("[ACCD] map seat: chain uID → row; TOTAL budget 9.5e9; working", ACCD_EMBED_WORKING)
+print("[ACCD] map seat: seat = chain_uID % TOTAL_SEATS; TOTAL=", ACCD_TOTAL_SEATS)
+

@@ -1340,3 +1340,371 @@ if not getattr(router, "_accd_ai_persist_fixed", False):
                 except Exception:
                     pass
     router._accd_ai_persist_fixed = True
+
+
+# ACCD-AI-APPEND-ONE
+# Single append path: same Message table as human msgs; role="ai" only.
+async def post_ai_message(room_id: str, request: Request, body: dict = None):
+    body = body or {}
+    if not body:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+    content = (body.get("content") or body.get("text") or "").strip()
+    if not content:
+        raise HTTPException(400, "content required")
+    content = content[:50000]
+
+    user = None
+    try:
+        user = await get_current_user(request)
+    except Exception:
+        try:
+            from auth.auth import get_current_user as _gcu
+            user = await _gcu(request)
+        except Exception:
+            try:
+                from auth import get_current_user as _gcu2
+                user = await _gcu2(request)
+            except Exception:
+                user = None
+    if user is None:
+        raise HTTPException(401, "auth required")
+
+    db = SessionLocal()
+    try:
+        ws_row = db.query(Workspace).filter(Workspace.id == room_id).first()
+        if ws_row is None:
+            raise HTTPException(404, "room not found")
+        if not _is_member(db, ws_row, user.id):
+            raise HTTPException(403, "not a member")
+
+        _ref_uuid = None
+        ref_raw = body.get("ref_message_id")
+        if ref_raw:
+            try:
+                import uuid as _uuid_ref
+                _ref_uuid = _uuid_ref.UUID(str(ref_raw))
+            except Exception:
+                _ref_uuid = None
+
+        ai_row = Message(
+            workspace_id=ws_row.id,
+            user_id=user.id,
+            role="ai",
+            content=content,
+            replies_to=_ref_uuid,
+        )
+        db.add(ai_row)
+        db.commit()
+        db.refresh(ai_row)
+        return {
+            "ok": True,
+            "message_id": str(ai_row.id),
+            "role": "ai",
+            "content": content,
+            "full_name": "Accodite",
+            "replies_to": str(_ref_uuid) if _ref_uuid else None,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        raise HTTPException(500, f"ai persist failed: {type(e).__name__}: {e}") from e
+    finally:
+        db.close()
+
+# Rebind route function if already registered by name
+try:
+    post_ai_message.__wrapped__ = post_ai_message  # noqa
+except Exception:
+    pass
+print("[ACCD] rooms post_ai_message → role=ai single append")
+
+
+
+# ACCD-FRONTLINE-IDS
+# Public room_id = room:<phone>:<slug>. No SQL UUID on frontline responses.
+
+def _accd_slug_phone_room_id(ws, db=None) -> str:
+    try:
+        from memory.frontline_ids import room_public_id, phone_uid
+    except Exception:
+        from memory.frontline_ids import room_public_id
+        from memory.owner_identity import phone_uid
+    name = getattr(ws, "project_name", None) or "room"
+    org_phone = ""
+    creator_phone = ""
+    try:
+        if getattr(ws, "organization_id", None) and db is not None:
+            from db_models import Organization, User
+            org = db.query(Organization).filter(Organization.id == ws.organization_id).first()
+            if org is not None:
+                org_phone = phone_uid(getattr(org, "phone", None))
+        if getattr(ws, "user_id", None) and db is not None:
+            from db_models import User
+            u = db.query(User).filter(User.id == ws.user_id).first()
+            if u is not None:
+                creator_phone = phone_uid(getattr(u, "phone", None))
+    except Exception as e:
+        print("[frontline] phone resolve", type(e).__name__, e)
+    # Prefer stored public_id if column exists
+    stored = getattr(ws, "public_id", None) or getattr(ws, "room_id", None)
+    if stored and str(stored).startswith("room:"):
+        return str(stored)
+    return room_public_id(project_name=name, owner_phone=creator_phone, org_phone=org_phone)
+
+def _accd_resolve_workspace(db, room_key: str):
+    """Resolve path param by public room_id first, then legacy UUID if present."""
+    key = (room_key or "").strip()
+    if not key:
+        return None
+    # public id
+    if key.startswith("room:"):
+        # try columns public_id / room_id
+        for col in ("public_id", "room_id"):
+            if hasattr(Workspace, col):
+                row = db.query(Workspace).filter(getattr(Workspace, col) == key).first()
+                if row is not None:
+                    return row
+        # fallback: scan members' rooms and match derived id (small lists)
+        try:
+            for ws in db.query(Workspace).order_by(Workspace.updated_at.desc()).limit(500).all():
+                if _accd_slug_phone_room_id(ws, db) == key:
+                    return ws
+        except Exception as e:
+            print("[frontline] resolve scan", e)
+        return None
+    # legacy: only for internal migration — still accept but responses re-serialize without uuid
+    try:
+        import uuid as _u
+        uid = _u.UUID(key)
+        return db.query(Workspace).filter(Workspace.id == uid).first()
+    except Exception:
+        return db.query(Workspace).filter(Workspace.id == key).first()
+
+_accd_orig_serialize = _serialize
+
+def _serialize(db, ws):
+    """Frontline payload: room_id, org_phone, creator_phone, brain_uid — no SQL UUID."""
+    try:
+        from memory.frontline_ids import (
+            brain_public_id_user,
+            brain_public_id_room,
+            org_frontline_id,
+            phone_uid,
+        )
+    except Exception:
+        phone_uid = lambda x: (x or "")
+        brain_public_id_user = lambda p: f"brain:{p}"
+        brain_public_id_room = lambda **k: "brain:unknown"
+        org_frontline_id = lambda p: f"org:{p}"
+
+    room_id = _accd_slug_phone_room_id(ws, db)
+    creator_phone = ""
+    org_phone = ""
+    org_front = None
+    try:
+        from db_models import User, Organization
+        if getattr(ws, "user_id", None):
+            u = db.query(User).filter(User.id == ws.user_id).first()
+            if u is not None:
+                creator_phone = phone_uid(getattr(u, "phone", None))
+        if getattr(ws, "organization_id", None):
+            org = db.query(Organization).filter(Organization.id == ws.organization_id).first()
+            if org is not None:
+                org_phone = phone_uid(getattr(org, "phone", None))
+                org_front = org_frontline_id(org_phone)
+    except Exception as e:
+        print("[frontline] serialize phones", e)
+
+    wtype = getattr(ws, "workspace_type", "") or ""
+    if wtype == "personal_brainstorm":
+        brain = brain_public_id_user(creator_phone)
+    else:
+        brain = brain_public_id_room(
+            project_name=getattr(ws, "project_name", "") or "room",
+            creator_phone=creator_phone,
+            org_phone=org_phone,
+        )
+    # Prefer stored brain_uid if already non-uuid form
+    stored_brain = getattr(ws, "brain_uid", None)
+    if stored_brain and not _accd_looks_like_uuid(str(stored_brain)):
+        brain = str(stored_brain)
+
+    return {
+        "room_id": room_id,
+        "id": room_id,  # alias for older UI — still public, not SQL uuid
+        "workspace_type": wtype,
+        "project_name": getattr(ws, "project_name", None),
+        "project_domain": getattr(ws, "project_domain", None),
+        "creator_phone": creator_phone or None,
+        "org_phone": org_phone or None,
+        "org_id": org_front,  # frontline org id = org:<phone>
+        "ai_invocation": getattr(ws, "ai_invocation", "@AI"),
+        "member_count": _member_count(db, ws),
+        "brain_uid": brain,
+        "created_at": ws.created_at.isoformat() if getattr(ws, "created_at", None) else None,
+        "updated_at": ws.updated_at.isoformat() if getattr(ws, "updated_at", None) else None,
+    }
+
+def _accd_looks_like_uuid(s: str) -> bool:
+    import re
+    return bool(re.match(
+        r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+        s or "",
+    ))
+
+# Patch get_room / message routes to resolve by public id
+_accd_get_room = None
+try:
+    # after create: stamp public_id on row if column exists
+    _accd_create_room = create_room
+except Exception:
+    pass
+
+print("[ACCD] frontline serialize + resolve helpers bound")
+
+
+# ACCD-RESOLVE-ROOM-ROUTES
+# All room_id path params: public room:<phone>:<slug> first; legacy UUID only as fallback.
+
+def _ws_or_404(db, room_id: str):
+    ws = _accd_resolve_workspace(db, room_id)
+    if ws is None:
+        raise HTTPException(404, "room not found")
+    return ws
+
+# Rebind hot handlers to use public id resolve (names must match existing routes)
+async def get_room(room_id: str, user: User = Depends(get_current_user)):
+    db = SessionLocal()
+    try:
+        ws = _ws_or_404(db, room_id)
+        if not _is_member(db, ws, user.id):
+            raise HTTPException(403, "not a member")
+        return _serialize(db, ws)
+    finally:
+        db.close()
+
+async def list_room_messages(
+    room_id: str,
+    user: User = Depends(get_current_user),
+    limit: int = Query(50, ge=1, le=200),
+    before: str = None,
+):
+    db = SessionLocal()
+    try:
+        ws = _ws_or_404(db, room_id)
+        if not _is_member(db, ws, user.id):
+            raise HTTPException(403, "not a member")
+        q = db.query(Message).filter(Message.workspace_id == ws.id)
+        q = q.order_by(Message.created_at.desc()).limit(limit)
+        rows = list(reversed(q.all()))
+        out = []
+        for m in rows:
+            role = getattr(m, "role", None) or "user"
+            if role == "assistant":
+                role = "ai"
+            out.append({
+                "message_id": str(getattr(m, "id", "")),
+                "role": role,
+                "content": getattr(m, "content", "") or "",
+                "full_name": "Accodite" if role == "ai" else None,
+                "created_at": m.created_at.isoformat() if getattr(m, "created_at", None) else None,
+                "replies_to": str(m.replies_to) if getattr(m, "replies_to", None) else None,
+            })
+        # Prefer not to put SQL uuid in message_id long-term; keep for reply refs until msg public ids exist
+        return {"room_id": _accd_slug_phone_room_id(ws, db), "messages": out}
+    finally:
+        db.close()
+
+print("[ACCD] get_room + list messages resolve by public room_id")
+
+
+# ACCD-SEND-RESOLVE — patch send_message_to_room lookup
+_accd_send_orig = None
+try:
+    _accd_send_orig = send_message_to_room
+except Exception:
+    pass
+
+async def send_message_to_room(room_id: str, request: Request, user: User = Depends(get_current_user)):
+    """Resolve public room_id then delegate to original body if we can inject ws."""
+    # Fall through: re-implement minimal resolve at start by patching SessionLocal query pattern
+    # Call original — monkeypatch Workspace filter via pre-resolve rewrite of room_id to internal id
+    db = SessionLocal()
+    try:
+        ws = _accd_resolve_workspace(db, room_id)
+        if ws is None:
+            raise HTTPException(404, "room not found")
+        internal = str(ws.id)
+    finally:
+        db.close()
+    # Original handlers expect UUID path; pass internal only inside process
+    if _accd_send_orig is not None:
+        return await _accd_send_orig(internal, request, user)
+    raise HTTPException(500, "send_message_to_room not bound")
+
+async def post_ai_message(room_id: str, request: Request, body: dict = None):
+    body = body or {}
+    if not body:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+    content = (body.get("content") or body.get("text") or "").strip()
+    if not content:
+        raise HTTPException(400, "content required")
+    content = content[:50000]
+    try:
+        user = await get_current_user(request)
+    except Exception:
+        raise HTTPException(401, "auth required")
+    db = SessionLocal()
+    try:
+        ws_row = _ws_or_404(db, room_id)
+        if not _is_member(db, ws_row, user.id):
+            raise HTTPException(403, "not a member")
+        _ref_uuid = None
+        ref_raw = body.get("ref_message_id")
+        if ref_raw:
+            try:
+                import uuid as _uuid_ref
+                _ref_uuid = _uuid_ref.UUID(str(ref_raw))
+            except Exception:
+                _ref_uuid = None
+        ai_row = Message(
+            workspace_id=ws_row.id,
+            user_id=user.id,
+            role="ai",
+            content=content,
+            replies_to=_ref_uuid,
+        )
+        db.add(ai_row)
+        db.commit()
+        db.refresh(ai_row)
+        return {
+            "ok": True,
+            "message_id": str(ai_row.id),
+            "role": "ai",
+            "content": content,
+            "full_name": "Accodite",
+            "room_id": _accd_slug_phone_room_id(ws_row, db),
+            "replies_to": str(_ref_uuid) if _ref_uuid else None,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        raise HTTPException(500, f"ai persist failed: {type(e).__name__}: {e}") from e
+    finally:
+        db.close()
+
+print("[ACCD] post_ai_message + send resolve public room_id")

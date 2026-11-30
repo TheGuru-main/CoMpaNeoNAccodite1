@@ -6153,160 +6153,192 @@ document.addEventListener("click", function (ev) {
 })();
 
 
-// ACCD-STREAM-PERSIST-CLIENT: ensure AI bubble survives room re-entry
+// ACCD-STREAM-PERSIST-CLIENT — single path
 window.accdPersistStreamAi = async function (text, serverPersist, options) {
   try {
+    options = options || {};
+    var room =
+      options.room_id ||
+      options.workspace_id ||
+      (typeof currentRoomId !== "undefined" ? currentRoomId : null);
     text = String(text || "").trim();
-    if (!text) return;
-    if (serverPersist && serverPersist.message_id) {
-      console.log("[ACCD] stream AI saved", serverPersist.message_id);
-      return serverPersist;
-    }
-    var room = (options && (options.room_id || options.workspace_id))
-      || (typeof currentRoomId !== "undefined" ? currentRoomId : null);
-    if (!room) {
-      console.warn("[ACCD] persist skip: no room_id");
-      return;
-    }
-    var api = (typeof window.api === "function") ? window.api : null;
-    if (!api) return;
+    if (!room || !text) return null;
+    if (text.indexOf("[stream error]") === 0) return null;
     var body = {
       content: text.slice(0, 50000),
-      org_id: (typeof activeOrgId !== "undefined" ? activeOrgId : null),
-      ref_message_id: (options && options.ref_message_id) || null,
-      prompt: (options && options.prompt) || "",
+      ref_message_id: options.ref_message_id || null,
     };
-    var res = await api("/rooms/" + encodeURIComponent(room) + "/messages/ai", "POST", body);
-    console.log("[ACCD] client persist AI", res);
+    var res = await api(
+      "/rooms/" + encodeURIComponent(room) + "/messages/ai",
+      "POST",
+      body
+    );
+    console.log("[ACCD] persist AI", res);
     return res;
   } catch (e) {
-    console.warn("persist stream ai", e);
+    console.warn("[ACCD] persist AI fail", e);
+    return null;
   }
 };
 
-// ACCD-UI-MARATHON-V1 — header strip + org tabs by role + brain labels
+// ACCD-ONE-STREAM — only one accdStreamAiReply
 (function () {
-  "use strict";
+  var FALLBACK =
+    "[Accodite] Path OK — no model tokens this turn. Prompt was received.";
 
-  var ADMIN_ROLES = { owner: 1, ceo: 1, admin: 1, hr: 1, founder: 1 };
+  function clearTray(tray) {
+    if (!tray) return;
+    try {
+      tray.innerHTML = "";
+      tray.style.display = "none";
+    } catch (_) {}
+  }
 
-  function stripHeaderJunk() {
-    var roots = [
-      document.querySelector("#mainScreen .top-header"),
-      document.querySelector("#mainScreen .top-nav"),
-      document.getElementById("mainNav"),
-      document.querySelector("header.top-header"),
-    ];
-    var killIds = {
-      btnRoomCodespace: 1,
-      btnWsExcel: 1,
-      btnWsSheet: 1,
-      btnWsWorkspace: 1,
-      homebtnSheetS: 1,
-      homebtnCodespace: 1,
-    };
-    var killText = /^(codespace|sheet|sheets|workspace|excel|dbase|collabsheet)$/i;
-    roots.forEach(function (root) {
-      if (!root) return;
-      Array.prototype.slice.call(root.querySelectorAll("button, a, .btn, .nav-link")).forEach(function (el) {
-        var id = el.id || "";
-        var t = (el.textContent || "").replace(/\s+/g, " ").trim();
-        if (killIds[id] || killText.test(t)) {
-          // never remove Home / settings / org / profile chrome
-          if (/home|settings|org|profile|logout|theme|invite|sidebar|call/i.test(id)) return;
-          if (el.closest && el.closest("#homeHub, #homeDocsStrip, #roomDocsStrip, #homeToolsMenu, #codePanel, #gspDocsPanel")) return;
-          try { el.remove(); } catch (e) {}
-        }
+  window.statusToTray = function (tray, ev) {
+    if (!tray || !ev) return;
+    var stage = String(ev.stage || ev.event || "");
+    if (stage === "complete" || stage === "done" || ev.event === "complete") {
+      clearTray(tray);
+      return;
+    }
+    if (stage === "error" || ev.event === "error") {
+      tray.style.display = "";
+      tray.innerHTML = "";
+      var pill = document.createElement("div");
+      pill.className = "status-pill error";
+      pill.textContent = "error · " + String(ev.label || ev.message || "failed");
+      tray.appendChild(pill);
+      setTimeout(function () {
+        clearTray(tray);
+      }, 5000);
+      return;
+    }
+    tray.style.display = "";
+    var pill = document.createElement("div");
+    pill.className = "status-pill pending";
+    pill.textContent = (ev.stage || "status") + " · " + (ev.label || "");
+    tray.appendChild(pill);
+  };
+
+  // Prefer existing bubble factory if present
+  function ensureBubble() {
+    if (typeof window.accdMakeAiBubble === "function") {
+      return window.accdMakeAiBubble();
+    }
+    var chatBox = document.getElementById("chatBox");
+    if (!chatBox) return null;
+    var div = document.createElement("div");
+    div.className = "message ai";
+    div.dataset.role = "ai";
+    var tray = document.createElement("div");
+    tray.className = "status-tray";
+    tray.setAttribute("data-status-tray", "1");
+    var body = document.createElement("div");
+    body.className = "frame-prose ai-body";
+    div.appendChild(tray);
+    div.appendChild(body);
+    chatBox.appendChild(div);
+    chatBox.scrollTop = chatBox.scrollHeight;
+    return { div: div, tray: tray, body: body };
+  }
+
+  window.accdStreamAiReply = async function (promptText, opts) {
+    opts = opts || {};
+    if (typeof streamGenerate !== "function") {
+      console.warn("streamGenerate missing");
+      return;
+    }
+    var bubble = ensureBubble();
+    if (!bubble) return;
+    var slide =
+      opts.slideTarget ||
+      (typeof _replyTo !== "undefined" ? _replyTo : null);
+    var room =
+      opts.room_id ||
+      opts.workspace_id ||
+      (typeof currentRoomId !== "undefined" ? currentRoomId : null);
+    var acc = "";
+
+    function onToken(ev) {
+      var piece =
+        (ev && (ev.stream_text || ev.text || "")) || "";
+      if (ev && ev.stream_text) acc = String(ev.stream_text);
+      else if (piece) acc += piece;
+      if (bubble.body) bubble.body.textContent = acc;
+      if (bubble.tray) clearTray(bubble.tray);
+    }
+    function onStatus(ev) {
+      if (window.statusToTray) window.statusToTray(bubble.tray, ev);
+    }
+    function onDone(full) {
+      var text = String(full || acc || "").trim();
+      if (!text) text = FALLBACK;
+      if (bubble.body) bubble.body.textContent = text;
+      clearTray(bubble.tray);
+      window.__accdLastStreamText = text;
+      return window.accdPersistStreamAi(text, null, {
+        room_id: room,
+        workspace_id: room,
+        ref_message_id: slide && slide.id ? slide.id : null,
+        prompt: String(promptText || "").slice(0, 2000),
       });
-    });
-  }
-
-  function orgRoleIsAdmin() {
-    if (typeof isAdmin !== "undefined" && isAdmin) return true;
-    var u = (typeof currentUser !== "undefined" && currentUser) ? currentUser : null;
-    if (!u) return false;
-    var role = String(u.role || u.primary_role || "").toLowerCase();
-    if (ADMIN_ROLES[role]) return true;
-    var orgs = u.orgs || [];
-    for (var i = 0; i < orgs.length; i++) {
-      var r = String(orgs[i].role || "").toLowerCase();
-      if (ADMIN_ROLES[r]) return true;
     }
-    return false;
-  }
-
-  function applyOrgTabsForRole() {
-    var admin = orgRoleIsAdmin();
-    var tabs = document.querySelectorAll("#orgTabs .org-tab, .org-tabs .org-tab");
-    var firstVisible = null;
-    tabs.forEach(function (t) {
-      var onlyAdmin = t.getAttribute("data-admin-only") === "1" ||
-        ["pending", "credential", "boards"].indexOf(t.getAttribute("data-otab") || "") >= 0;
-      if (!admin && onlyAdmin) {
-        t.style.display = "none";
-        t.classList.remove("active");
-      } else {
-        t.style.display = "";
-        if (!firstVisible) firstVisible = t;
-      }
-    });
-    // worker default: members (not pending)
-    if (!admin) {
-      var mem = document.querySelector('.org-tab[data-otab="members"]');
-      if (mem && typeof renderOrgTab === "function") {
-        try { renderOrgTab("members"); } catch (e) {}
-      }
+    function onErr(err) {
+      var msg = "[stream error] " + String(err || "failed");
+      if (bubble.body) bubble.body.textContent = msg;
+      if (window.statusToTray)
+        window.statusToTray(bubble.tray, {
+          event: "error",
+          stage: "error",
+          label: String(err),
+        });
     }
-  }
 
-  function patchOpenOrg() {
-    if (typeof window.openOrgScreen !== "function" && typeof openOrgScreen !== "function") return;
-    var fn = window.openOrgScreen || openOrgScreen;
-    if (fn._acdOrgRole) return;
-    var wrapped = async function () {
-      var r = await fn.apply(this, arguments);
-      applyOrgTabsForRole();
-      return r;
-    };
-    wrapped._acdOrgRole = true;
-    window.openOrgScreen = wrapped;
-    try { openOrgScreen = wrapped; } catch (e) {}
-  }
-
-  function relabelProfileBrain(html) {
-    return String(html || "")
-      .replace(/>Brain UID</g, ">Personal brain UID<")
-      .replace(/>brain uid</gi, ">Personal brain UID<");
-  }
-
-  // Soft-wrap profile paint if present
-  if (typeof window.renderProfileModal === "function" && !window.renderProfileModal._acdBrain) {
-    var rp = window.renderProfileModal;
-    window.renderProfileModal = function () {
-      var out = rp.apply(this, arguments);
-      try {
-        var modal = document.getElementById("profileModal") || document.querySelector(".profile-modal, #profileCard");
-        if (modal) {
-          modal.innerHTML = relabelProfileBrain(modal.innerHTML);
-          // Org brain label
-          modal.querySelectorAll && modal.querySelectorAll(".org-card, .profile-org, [data-org-brain]").forEach(function () {});
+    try {
+      await streamGenerate(
+        promptText,
+        onToken,
+        function (full) {
+          return onDone(full);
+        },
+        onErr,
+        {
+          onStatus: onStatus,
+          org_id: typeof activeOrgId !== "undefined" ? activeOrgId : null,
+          workspace_id: room,
+          room_id: room,
+          ref_message_id: slide && slide.id ? slide.id : null,
         }
-      } catch (e) {}
-      return out;
-    };
-    window.renderProfileModal._acdBrain = true;
-  }
+      );
+      // if streamGenerate never called onDone with text
+      if (!(bubble.body && (bubble.body.textContent || "").trim())) {
+        await onDone("");
+      } else if (
+        bubble.body &&
+        !(window.__accdLastStreamText || "").trim()
+      ) {
+        await onDone(bubble.body.textContent);
+      }
+    } catch (e) {
+      onErr(e);
+    }
+  };
+  console.log("[ACCD] one stream + persist role=ai");
+})();
 
-  function boot() {
-    stripHeaderJunk();
-    patchOpenOrg();
-    applyOrgTabsForRole();
+// History: treat role ai|assistant as AI bubbles when rendering
+(function () {
+  if (window.__accdHistoryAi) return;
+  window.__accdHistoryAi = true;
+  var orig = window.renderMessageItem;
+  if (typeof orig === "function") {
+    window.renderMessageItem = function (m, opts) {
+      if (m && (m.role === "assistant" || m.role === "ai")) {
+        m = Object.assign({}, m, { role: "ai", full_name: m.full_name || "Accodite" });
+      }
+      return orig.call(this, m, opts);
+    };
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
-  else boot();
-  setTimeout(stripHeaderJunk, 400);
-  setTimeout(stripHeaderJunk, 1200);
-  setTimeout(patchOpenOrg, 600);
 })();
 
 // ACCD-ATTACH-EYE
@@ -6367,560 +6399,63 @@ window.accdPersistStreamAi = async function (text, serverPersist, options) {
 })();
 
 
-
-// MARATHON P0-A: stream complete → persist AI bubble
+// ACCD-ROOM-ID-FRONTLINE
+// currentRoomId is always public room:<phone>:<slug> — never SQL UUID.
 (function () {
-  if (window.__accdStreamPersistWired) return;
-  window.__accdStreamPersistWired = true;
-  var orig = window.accdStreamAiReply;
-  if (typeof orig !== "function") return;
-  window.accdStreamAiReply = async function (promptText, opts) {
-    opts = opts || {};
-    var target = opts.slideTarget || (typeof _replyTo !== "undefined" ? _replyTo : null);
-    var room =
-      (typeof currentRoomId !== "undefined" && currentRoomId) ||
-      (opts.room_id || opts.workspace_id) ||
-      null;
-    try {
-      await orig(promptText, opts);
-    } catch (e) {
-      console.warn("[ACCD] stream", e);
-    }
-    try {
-      var fullText = "";
-      var chatBox = document.getElementById("chatBox");
-      var last = chatBox && chatBox.querySelector(
-        ".message.ai:last-of-type .frame-prose, .message.ai:last-of-type, #streamAiBody, .stream-ai-body"
-      );
-      if (last) fullText = (last.textContent || "").trim();
-      if (!fullText && typeof window.__accdLastStreamText === "string") {
-        fullText = window.__accdLastStreamText;
-      }
-      if (fullText && typeof window.accdPersistStreamAi === "function") {
-        await window.accdPersistStreamAi(fullText, null, {
-          room_id: room,
-          workspace_id: room,
-          ref_message_id: target && target.id ? target.id : null,
-          prompt: String(promptText || "").slice(0, 2000),
-        });
-      }
-    } catch (e2) {
-      console.warn("[ACCD] persist after stream", e2);
-    }
-  };
-})();
-// MARATHON bubble style: AI always dark; human color by name first unit 1-54
-(function () {
-  if (window.__accdBubbleStyle) return;
-  window.__accdBubbleStyle = true;
-
-  var PALETTE = [
-    "#4f46e5","#7c3aed","#db2777","#e11d48","#ea580c","#ca8a04","#65a30d","#16a34a",
-    "#0d9488","#0891b2","#2563eb","#9333ea","#c026d3","#e11d48","#f97316","#eab308",
-    "#84cc16","#22c55e","#14b8a6","#06b6d4","#3b82f6","#8b5cf6","#d946ef","#f43f5e",
-    "#fb923c","#facc15","#a3e635","#4ade80","#2dd4bf","#22d3ee","#60a5fa","#a78bfa",
-    "#e879f9","#fb7185","#fdba74","#fde047","#bef264","#86efac","#5eead4","#67e8f9",
-    "#93c5fd","#c4b5fd","#f0abfc","#fda4af","#6366f1","#a855f7","#ec4899","#f59e0b",
-    "#10b981","#0ea5e9","#8b5cf6","#f472b6","#34d399","#38bdf8"
-  ];
-
-  function firstUnitIndex(name) {
-    var s = String(name || "").trim().toLowerCase();
-    if (!s) return 0;
-    // digraph-aware for yo/ig (longest first)
-    var digraphs = ["gb","ch","gh","gw","kp","kw","nw","ny","sh","ts"];
-    for (var i = 0; i < digraphs.length; i++) {
-      if (s.indexOf(digraphs[i]) === 0) {
-        return (digraphs[i].charCodeAt(0) + digraphs[i].charCodeAt(1)) % 54;
-      }
-    }
-    var ch = s.charAt(0);
-    var code = ch.charCodeAt(0);
-    if (code >= 97 && code <= 122) return (code - 97) % 54;
-    return Math.abs(code) % 54;
+  function pickRoomId(obj) {
+    if (!obj || typeof obj !== "object") return null;
+    var id = obj.room_id || obj.id || null;
+    if (!id) return null;
+    id = String(id);
+    // Prefer explicit room: form
+    if (id.indexOf("room:") === 0) return id;
+    // If server still sent uuid, refuse for storage when room_id present
+    if (obj.room_id) return String(obj.room_id);
+    return id;
   }
 
-  function colorForName(name) {
-    return PALETTE[firstUnitIndex(name) % PALETTE.length];
-  }
-
-  function paintBubble(el, role, fullName) {
-    if (!el || !el.classList) return;
-    if (role === "ai" || el.classList.contains("ai")) {
-      el.style.background = "#0f172a";
-      el.style.color = "#e2e8f0";
-      el.style.borderColor = "#1e293b";
-      return;
-    }
-    var c = colorForName(fullName || "");
-    el.style.borderLeft = "3px solid " + c;
-    el.style.setProperty("--msg-accent", c);
-  }
-
-  var _origAppend = typeof appendMessage === "function" ? appendMessage : null;
-  if (_origAppend && !_origAppend._accdPaint) {
-    window.appendMessage = function (role, content) {
-      var r = _origAppend.apply(this, arguments);
+  window.accdSetCurrentRoom = function (room) {
+    var rid = pickRoomId(room);
+    if (rid) {
+      window.currentRoomId = rid;
       try {
-        var box = document.getElementById("chatBox");
-        var el = box && box.lastElementChild;
-        var name = (typeof currentUser !== "undefined" && currentUser && role === "user")
-          ? (currentUser.full_name || currentUser.phone || "")
-          : "";
-        paintBubble(el, role, name);
+        if (typeof currentRoomId !== "undefined") currentRoomId = rid;
       } catch (_) {}
-      return r;
+    }
+    return rid;
+  };
+
+  // Wrap list/create handlers if present
+  var _open = window.openRoom || window.enterRoom || window.selectRoom;
+  if (typeof _open === "function" && !_open._frontline) {
+    window.openRoom = window.enterRoom = window.selectRoom = function (room) {
+      window.accdSetCurrentRoom(room);
+      return _open.apply(this, arguments);
     };
-    window.appendMessage._accdPaint = true;
+    window.openRoom._frontline = true;
   }
 
-  var _origRender = typeof renderMessageItem === "function" ? renderMessageItem : null;
-  if (_origRender && !_origRender._accdPaint) {
-    window.renderMessageItem = function (m, opts) {
-      var r = _origRender.apply(this, arguments);
+  // After create room API success
+  if (typeof api === "function" && !api._roomIdPick) {
+    var _api = api;
+    api = async function (path, method, body) {
+      var res = await _api(path, method, body);
       try {
-        var box = document.getElementById("chatBox");
-        var el = box && box.lastElementChild;
-        var role = (m && (m.role === "ai" || m.role === "assistant")) ? "ai" : "user";
-        paintBubble(el, role, (m && (m.full_name || m.phone)) || "");
+        if (
+          method &&
+          String(method).toUpperCase() === "POST" &&
+          /\/rooms\/?$/.test(String(path)) &&
+          res &&
+          (res.room_id || res.id)
+        ) {
+          window.accdSetCurrentRoom(res);
+        }
       } catch (_) {}
-      return r;
+      return res;
     };
-    window.renderMessageItem._accdPaint = true;
+    api._roomIdPick = true;
   }
+
+  // Persist AI / messages use currentRoomId as-is (public)
+  console.log("[ACCD] frontline room_id only");
 })();
-// MARATHON bubble style: AI always dark; human color by name first unit 1-54
-(function () {
-  if (window.__accdBubbleStyle) return;
-  window.__accdBubbleStyle = true;
-
-  var PALETTE = [
-    "#4f46e5","#7c3aed","#db2777","#e11d48","#ea580c","#ca8a04","#65a30d","#16a34a",
-    "#0d9488","#0891b2","#2563eb","#9333ea","#c026d3","#e11d48","#f97316","#eab308",
-    "#84cc16","#22c55e","#14b8a6","#06b6d4","#3b82f6","#8b5cf6","#d946ef","#f43f5e",
-    "#fb923c","#facc15","#a3e635","#4ade80","#2dd4bf","#22d3ee","#60a5fa","#a78bfa",
-    "#e879f9","#fb7185","#fdba74","#fde047","#bef264","#86efac","#5eead4","#67e8f9",
-    "#93c5fd","#c4b5fd","#f0abfc","#fda4af","#6366f1","#a855f7","#ec4899","#f59e0b",
-    "#10b981","#0ea5e9","#8b5cf6","#f472b6","#34d399","#38bdf8"
-  ];
-
-  function firstUnitIndex(name) {
-    var s = String(name || "").trim().toLowerCase();
-    if (!s) return 0;
-    // digraph-aware for yo/ig (longest first)
-    var digraphs = ["gb","ch","gh","gw","kp","kw","nw","ny","sh","ts"];
-    for (var i = 0; i < digraphs.length; i++) {
-      if (s.indexOf(digraphs[i]) === 0) {
-        return (digraphs[i].charCodeAt(0) + digraphs[i].charCodeAt(1)) % 54;
-      }
-    }
-    var ch = s.charAt(0);
-    var code = ch.charCodeAt(0);
-    if (code >= 97 && code <= 122) return (code - 97) % 54;
-    return Math.abs(code) % 54;
-  }
-
-  function colorForName(name) {
-    return PALETTE[firstUnitIndex(name) % PALETTE.length];
-  }
-
-  function paintBubble(el, role, fullName) {
-    if (!el || !el.classList) return;
-    if (role === "ai" || el.classList.contains("ai")) {
-      el.style.background = "#0f172a";
-      el.style.color = "#e2e8f0";
-      el.style.borderColor = "#1e293b";
-      return;
-    }
-    var c = colorForName(fullName || "");
-    el.style.borderLeft = "3px solid " + c;
-    el.style.setProperty("--msg-accent", c);
-  }
-
-  var _origAppend = typeof appendMessage === "function" ? appendMessage : null;
-  if (_origAppend && !_origAppend._accdPaint) {
-    window.appendMessage = function (role, content) {
-      var r = _origAppend.apply(this, arguments);
-      try {
-        var box = document.getElementById("chatBox");
-        var el = box && box.lastElementChild;
-        var name = (typeof currentUser !== "undefined" && currentUser && role === "user")
-          ? (currentUser.full_name || currentUser.phone || "")
-          : "";
-        paintBubble(el, role, name);
-      } catch (_) {}
-      return r;
-    };
-    window.appendMessage._accdPaint = true;
-  }
-
-  var _origRender = typeof renderMessageItem === "function" ? renderMessageItem : null;
-  if (_origRender && !_origRender._accdPaint) {
-    window.renderMessageItem = function (m, opts) {
-      var r = _origRender.apply(this, arguments);
-      try {
-        var box = document.getElementById("chatBox");
-        var el = box && box.lastElementChild;
-        var role = (m && (m.role === "ai" || m.role === "assistant")) ? "ai" : "user";
-        paintBubble(el, role, (m && (m.full_name || m.phone)) || "");
-      } catch (_) {}
-      return r;
-    };
-    window.renderMessageItem._accdPaint = true;
-  }
-})();
-// MARATHON: one AI bubble per trigger (multi-trigger → N personal appends)
-(function () {
-  if (window.__accdOneBubblePerTrigger) return;
-  window.__accdOneBubblePerTrigger = true;
-
-  function collectTriggers(text, slideTarget) {
-    var list = [];
-    var t = String(text || "");
-    if (slideTarget && slideTarget.id) {
-      list.push({
-        kind: "slide",
-        ref_message_id: slideTarget.id,
-        author: slideTarget.author || "",
-        preview: String(slideTarget.preview || "").slice(0, 120),
-        prompt: t,
-      });
-    }
-    // each @AI / @Accodite is its own trigger unit
-    var re = /@(AI|Accodite)\b/gi;
-    var m;
-    var n = 0;
-    while ((m = re.exec(t)) !== null) {
-      n++;
-      list.push({
-        kind: "mention",
-        ref_message_id: null,
-        index: n,
-        prompt: t,
-      });
-    }
-    // solo / auto path: no slide, no @AI → one direct trigger
-    if (!list.length) {
-      list.push({ kind: "direct", ref_message_id: null, prompt: t });
-    }
-    // cap triple as planned
-    return list.slice(0, 3);
-  }
-
-  var orig = window.accdStreamAiReply;
-  if (typeof orig !== "function") return;
-
-  window.accdStreamAiReply = async function (promptText, opts) {
-    opts = opts || {};
-    var slide = opts.slideTarget || (typeof _replyTo !== "undefined" ? _replyTo : null);
-    var triggers = collectTriggers(promptText, slide);
-    var room =
-      (typeof currentRoomId !== "undefined" && currentRoomId) ||
-      opts.room_id ||
-      opts.workspace_id ||
-      null;
-
-    for (var i = 0; i < triggers.length; i++) {
-      var tr = triggers[i];
-      var oneOpts = Object.assign({}, opts, {
-        slideTarget: tr.ref_message_id
-          ? {
-              id: tr.ref_message_id,
-              author: tr.author || "",
-              preview: tr.preview || "",
-            }
-          : null,
-      });
-      try {
-        await orig(tr.prompt, oneOpts);
-      } catch (e) {
-        console.warn("[ACCD] trigger stream", i, e);
-      }
-      // persist this bubble only (personal append)
-      try {
-        var fullText = "";
-        var box = document.getElementById("chatBox");
-        var last =
-          box &&
-          box.querySelector(
-            ".message.ai:last-of-type .frame-prose, .message.ai:last-of-type, #streamAiBody, .stream-ai-body"
-          );
-        if (last) fullText = (last.textContent || "").trim();
-        if (fullText && typeof window.accdPersistStreamAi === "function") {
-          await window.accdPersistStreamAi(fullText, null, {
-            room_id: room,
-            workspace_id: room,
-            ref_message_id: tr.ref_message_id || null,
-            prompt: String(tr.prompt || "").slice(0, 2000),
-          });
-        }
-      } catch (e2) {
-        console.warn("[ACCD] trigger persist", i, e2);
-      }
-    }
-  };
-})();
-// MARATHON: one AI bubble per trigger (multi-trigger → N personal appends)
-(function () {
-  if (window.__accdOneBubblePerTrigger) return;
-  window.__accdOneBubblePerTrigger = true;
-
-  function collectTriggers(text, slideTarget) {
-    var list = [];
-    var t = String(text || "");
-    if (slideTarget && slideTarget.id) {
-      list.push({
-        kind: "slide",
-        ref_message_id: slideTarget.id,
-        author: slideTarget.author || "",
-        preview: String(slideTarget.preview || "").slice(0, 120),
-        prompt: t,
-      });
-    }
-    // each @AI / @Accodite is its own trigger unit
-    var re = /@(AI|Accodite)\b/gi;
-    var m;
-    var n = 0;
-    while ((m = re.exec(t)) !== null) {
-      n++;
-      list.push({
-        kind: "mention",
-        ref_message_id: null,
-        index: n,
-        prompt: t,
-      });
-    }
-    // solo / auto path: no slide, no @AI → one direct trigger
-    if (!list.length) {
-      list.push({ kind: "direct", ref_message_id: null, prompt: t });
-    }
-    // cap triple as planned
-    return list.slice(0, 3);
-  }
-
-  var orig = window.accdStreamAiReply;
-  if (typeof orig !== "function") return;
-
-  window.accdStreamAiReply = async function (promptText, opts) {
-    opts = opts || {};
-    var slide = opts.slideTarget || (typeof _replyTo !== "undefined" ? _replyTo : null);
-    var triggers = collectTriggers(promptText, slide);
-    var room =
-      (typeof currentRoomId !== "undefined" && currentRoomId) ||
-      opts.room_id ||
-      opts.workspace_id ||
-      null;
-
-    for (var i = 0; i < triggers.length; i++) {
-      var tr = triggers[i];
-      var oneOpts = Object.assign({}, opts, {
-        slideTarget: tr.ref_message_id
-          ? {
-              id: tr.ref_message_id,
-              author: tr.author || "",
-              preview: tr.preview || "",
-            }
-          : null,
-      });
-      try {
-        await orig(tr.prompt, oneOpts);
-      } catch (e) {
-        console.warn("[ACCD] trigger stream", i, e);
-      }
-      // persist this bubble only (personal append)
-      try {
-        var fullText = "";
-        var box = document.getElementById("chatBox");
-        var last =
-          box &&
-          box.querySelector(
-            ".message.ai:last-of-type .frame-prose, .message.ai:last-of-type, #streamAiBody, .stream-ai-body"
-          );
-        if (last) fullText = (last.textContent || "").trim();
-        if (fullText && typeof window.accdPersistStreamAi === "function") {
-          await window.accdPersistStreamAi(fullText, null, {
-            room_id: room,
-            workspace_id: room,
-            ref_message_id: tr.ref_message_id || null,
-            prompt: String(tr.prompt || "").slice(0, 2000),
-          });
-        }
-      } catch (e2) {
-        console.warn("[ACCD] trigger persist", i, e2);
-      }
-    }
-  };
-})();
-
-// ACCD-STATUS-HIDE-ON-DONE
-(function () {
-  function clearTray(tray) {
-    if (!tray) return;
-    tray.innerHTML = "";
-    tray.style.display = "none";
-  }
-  function showTray(tray) {
-    if (!tray) return;
-    tray.style.display = "";
-  }
-  // Override statusToTray globally after load
-  window.statusToTray = function (tray, ev) {
-    if (!tray || !ev) return;
-    var stage = String(ev.stage || ev.event || "");
-    if (stage === "complete" || stage === "done" || ev.event === "complete") {
-      // hide after job — output lives in bubble body
-      clearTray(tray);
-      return;
-    }
-    if (stage === "error" || ev.event === "error") {
-      showTray(tray);
-      tray.innerHTML = "";
-      var pill = document.createElement("div");
-      pill.className = "status-pill error";
-      pill.textContent = "error · " + String(ev.label || ev.message || "failed");
-      tray.appendChild(pill);
-      setTimeout(function () { clearTray(tray); }, 4000);
-      return;
-    }
-    showTray(tray);
-    var pill = document.createElement("div");
-    pill.className = "status-pill pending";
-    pill.textContent = (ev.stage || "status") + " · " + (ev.label || "");
-    tray.appendChild(pill);
-  };
-  // Patch stream complete handlers to always clear tray when body has text
-  var _s = window.accdStreamAiReply;
-  if (typeof _s === "function" && !_s._statusHide) {
-    window.accdStreamAiReply = async function (promptText, opts) {
-      opts = opts || {};
-      try {
-        return await _s.call(this, promptText, opts);
-      } finally {
-        try {
-          var box = document.getElementById("chatBox");
-          var last = box && box.querySelector(".message.ai:last-of-type");
-          if (last) {
-            var tray = last.querySelector(".status-tray, .ai-status-tray, [data-status-tray]");
-            if (tray) tray.innerHTML = "", tray.style.display = "none";
-          }
-        } catch (_) {}
-      }
-    };
-    window.accdStreamAiReply._statusHide = true;
-  }
-  console.log("[ACCD] status hide on done");
-})();
-
-// ACCD-STREAM-UI-PATH-FIX
-(function () {
-  function clearTray(tray) {
-    if (!tray) return;
-    try { tray.innerHTML = ""; tray.style.display = "none"; } catch (_) {}
-  }
-  function showTray(tray) {
-    if (!tray) return;
-    try { tray.style.display = ""; } catch (_) {}
-  }
-
-  window.statusToTray = function (tray, ev) {
-    if (!tray || !ev) return;
-    var stage = String(ev.stage || ev.event || "");
-    if (stage === "complete" || stage === "done" || ev.event === "complete") {
-      clearTray(tray);
-      return;
-    }
-    if (stage === "error" || ev.event === "error") {
-      showTray(tray);
-      tray.innerHTML = "";
-      var pill = document.createElement("div");
-      pill.className = "status-pill error";
-      pill.textContent = "error · " + String(ev.label || ev.message || "failed");
-      tray.appendChild(pill);
-      setTimeout(function () { clearTray(tray); }, 5000);
-      return;
-    }
-    showTray(tray);
-    var pill = document.createElement("div");
-    pill.className = "status-pill pending";
-    pill.textContent = (ev.stage || "status") + " · " + (ev.label || "");
-    tray.appendChild(pill);
-  };
-
-  function persistAi(text, opts) {
-    opts = opts || {};
-    var room =
-      opts.room_id ||
-      opts.workspace_id ||
-      (typeof currentRoomId !== "undefined" ? currentRoomId : null);
-    if (!room || !text) return Promise.resolve();
-    if (typeof window.accdPersistStreamAi === "function") {
-      return window.accdPersistStreamAi(text, null, {
-        room_id: room,
-        workspace_id: room,
-        ref_message_id: opts.ref_message_id || null,
-        prompt: String(opts.prompt || "").slice(0, 2000),
-      });
-    }
-    if (typeof api === "function") {
-      return api("/rooms/" + room + "/messages/ai", "POST", {
-        content: text,
-        ref_message_id: opts.ref_message_id || null,
-      }).catch(function (e) {
-        console.warn("[ACCD] persist ai", e);
-      });
-    }
-    return Promise.resolve();
-  }
-
-  var FALLBACK =
-    "[Accodite] Path OK — no model tokens this turn. Prompt was received.";
-
-  var orig = window.accdStreamAiReply;
-  if (typeof orig === "function" && !orig._pathFix) {
-    window.accdStreamAiReply = async function (promptText, opts) {
-      opts = opts || {};
-      var slide = opts.slideTarget || (typeof _replyTo !== "undefined" ? _replyTo : null);
-      try {
-        await orig.call(this, promptText, opts);
-      } catch (e) {
-        console.warn("[ACCD] stream", e);
-      }
-      try {
-        var box = document.getElementById("chatBox");
-        var last =
-          box &&
-          box.querySelector(
-            ".message.ai:last-of-type .frame-prose, .message.ai:last-of-type .ai-body, .message.ai:last-of-type"
-          );
-        var tray =
-          box &&
-          box.querySelector(".message.ai:last-of-type .status-tray, .message.ai:last-of-type [data-status-tray]");
-        var text = "";
-        if (last) {
-          // prefer body node
-          var body =
-            last.querySelector(".frame-prose, .ai-body, .stream-ai-body") || last;
-          text = (body.textContent || "").trim();
-          // strip status-looking noise
-          if (!text || /^(preparing|done)/i.test(text)) {
-            text = FALLBACK;
-            body.textContent = text;
-          }
-          if (tray) clearTray(tray);
-        }
-        if (text) {
-          await persistAi(text, {
-            room_id: opts.room_id || opts.workspace_id,
-            ref_message_id: slide && slide.id ? slide.id : null,
-            prompt: promptText,
-          });
-        }
-      } catch (e2) {
-        console.warn("[ACCD] path fix post", e2);
-      }
-    };
-    window.accdStreamAiReply._pathFix = true;
-  }
-  console.log("[ACCD] stream UI path fix bound");
-})();
-

@@ -2996,3 +2996,79 @@ try:
     print("[ACCD] sandbox router mounted at /sandbox/*")
 except Exception as _e:
     print(f"[ACCD] sandbox router not mounted: {_e}")
+
+
+# ACCD-RAG-INSTANCE-ONLY
+def get_context_from_memory(query: str) -> str:
+    """Crawl bound instance grid only. Never platform."""
+    q = (query or "").strip()
+    if not q:
+        return ""
+    grid = None
+    try:
+        from integration import get_request_grid, get_active_grid
+        grid = get_request_grid()
+        if grid is None:
+            grid = get_active_grid(allow_process_platform=False)
+    except Exception as e:
+        print("[RAG] get grid:", type(e).__name__, e)
+    if grid is None:
+        print("[RAG] no instance grid — empty context")
+        return ""
+    try:
+        kind = getattr(grid, "grid_kind", None) or getattr(grid, "owner_kind", None)
+        if kind == "platform" or getattr(grid, "is_platform", False):
+            print("[RAG] refused platform grid")
+            return ""
+    except Exception:
+        pass
+    n = len(getattr(grid, "documents", None) or {})
+    print(f"[RAG] instance docs={n} q={q[:60]!r}")
+    try:
+        from memory.grid_crawler import crawl_query
+        raw = crawl_query(grid, q, lang="en", limit=32)
+        cands = []
+        if isinstance(raw, dict):
+            cands = raw.get("candidates") or raw.get("full_query") or []
+        elif isinstance(raw, list):
+            cands = raw
+        parts, seen = [], set()
+        for c in (cands or [])[:32]:
+            if not isinstance(c, dict):
+                continue
+            tx = (c.get("text") or c.get("snippet") or c.get("original") or "").strip()
+            did = c.get("doc_id")
+            if did is not None and hasattr(grid, "documents"):
+                try:
+                    doc = grid.documents.get(int(did))
+                    if isinstance(doc, dict) and doc.get("text"):
+                        tx = str(doc["text"]).strip()
+                except Exception:
+                    pass
+            if tx and tx not in seen:
+                seen.add(tx)
+                parts.append(tx[:800])
+        if not parts and n:
+            qtok = set(q.lower().split())
+            scored = []
+            for doc in (grid.documents or {}).values():
+                if not isinstance(doc, dict):
+                    continue
+                body = (doc.get("text") or "").strip()
+                if not body:
+                    continue
+                sc = len(qtok & set(body.lower().split()))
+                if sc:
+                    scored.append((sc, body))
+            scored.sort(key=lambda x: -x[0])
+            for _, body in scored[:16]:
+                if body not in seen:
+                    parts.append(body[:800])
+        ctx = "\n\n".join(parts)
+        print(f"[RAG] context_chars={len(ctx)}")
+        return ctx
+    except Exception as e:
+        print("[RAG] crawl:", type(e).__name__, e)
+        return ""
+
+print("[ACCD] RAG instance-only rebound")

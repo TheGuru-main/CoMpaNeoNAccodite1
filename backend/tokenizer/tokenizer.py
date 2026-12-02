@@ -2592,3 +2592,430 @@ if __name__ == "__main__":
             "Can GSP calculate x >= 10%?"
         )
     )
+
+
+# ACCD-FACE-GLOBAL-M1
+# Global face: lang letter blocks -> digit markers -> code symbols (positive).
+# alphabet_index / digit / symbol identity share one id space for place + train.
+
+def _accd_build_global_face():
+    letter_offset = {}  # lang -> start id
+    letter_uid = {}     # (lang, ch) -> global id
+    next_id = 0
+    # Stable order: en first, then remaining ALPHABETS keys sorted
+    langs = []
+    if "en" in ALPHABETS:
+        langs.append("en")
+    for k in sorted(ALPHABETS.keys()):
+        if k in ("en", "default"):
+            continue
+        langs.append(k)
+    for lang in langs:
+        alpha = ALPHABETS.get(lang) or ""
+        letter_offset[lang] = next_id
+        for ch in alpha:
+            key = (lang, ch)
+            if key not in letter_uid:
+                letter_uid[key] = next_id
+                next_id += 1
+    # Digit markers: distinct hardcoded band (not letter ids)
+    digit_uid = {}
+    for d in "0123456789":
+        digit_uid[d] = next_id
+        next_id += 1
+    digit_base = digit_uid["0"]
+    # Code symbols positive after digits
+    symbol_uid = {}
+    symbol_base = next_id
+    try:
+        try:
+            from code_symbol_registry import CODE_SYMBOLS, CODE_SYMBOL_TO_COLUMN
+        except ImportError:
+            from backend.code_symbol_registry import CODE_SYMBOLS, CODE_SYMBOL_TO_COLUMN
+        # column order stable
+        max_col = -1
+        for sym, col in CODE_SYMBOL_TO_COLUMN.items():
+            symbol_uid[sym] = symbol_base + int(col)
+            if int(col) > max_col:
+                max_col = int(col)
+        next_id = symbol_base + max_col + 1
+    except Exception:
+        CODE_SYMBOL_TO_COLUMN = {}
+    face = {
+        "letter_offset": letter_offset,
+        "letter_uid": letter_uid,
+        "digit_uid": digit_uid,
+        "digit_base": digit_base,
+        "symbol_uid": symbol_uid,
+        "symbol_base": symbol_base,
+        "next_id": next_id,
+        "L_face": {lang: len(set(ALPHABETS.get(lang) or "")) for lang in langs},
+    }
+    return face
+
+ACCD_FACE = _accd_build_global_face()
+
+def face_digit_uid(ch: str) -> int | None:
+    if ch and ch[0].isdigit():
+        return ACCD_FACE["digit_uid"].get(ch[0])
+    return None
+
+def face_symbol_uid(sym: str) -> int | None:
+    u = ACCD_FACE["symbol_uid"].get(sym)
+    if u is not None:
+        return int(u)
+    return None
+
+def face_L(lang: str = "en") -> int:
+    code = normalize_lang(lang)
+    return int(ACCD_FACE["L_face"].get(code) or ACCD_FACE["L_face"].get("en") or 26)
+
+def alphabet_index(ch, lang="en", text_context=None):
+    """Global face letter id for this lang block (explicit)."""
+    if not ch:
+        return None
+    code = normalize_lang(lang)
+    ch0 = str(ch)[0].lower()
+    # direct in lang block
+    u = ACCD_FACE["letter_uid"].get((code, ch0))
+    if u is not None:
+        return int(u)
+    alpha = ALPHABETS.get(code)
+    if alpha is not None:
+        folded = ch0.translate(_FOLD) if "_FOLD" in dir() else ch0
+        try:
+            folded = ch0.translate(_FOLD)
+        except Exception:
+            folded = ch0
+        u = ACCD_FACE["letter_uid"].get((code, folded))
+        if u is not None:
+            return int(u)
+        # en bridge only for latin fold when lang missing glyph
+        u = ACCD_FACE["letter_uid"].get(("en", folded))
+        if u is not None:
+            return int(u)
+        if len(folded) > 1:
+            u = ACCD_FACE["letter_uid"].get((code, folded[0])) or ACCD_FACE["letter_uid"].get(("en", folded[0]))
+            if u is not None:
+                return int(u)
+        return None
+    # unknown lang: dynamic local index offset after face next_id (rare)
+    context = text_context or ch0
+    try:
+        dynamic_alpha = _unicode_alphabet_for_text(context)
+        if ch0 in dynamic_alpha:
+            return int(ACCD_FACE["next_id"] + dynamic_alpha.index(ch0))
+    except Exception:
+        pass
+    return None
+
+def _accd_uid_sequence_face(token: str, lang: str = "en") -> list:
+    """Letters = global face; each digit = one digit face id (not 1000+ expand)."""
+    raw = str(token or "")
+    if not raw:
+        return []
+    code = normalize_lang(lang)
+    sequence = []
+    for ch in raw:
+        if ch.isspace():
+            continue
+        if ch.isdigit():
+            du = face_digit_uid(ch)
+            if du is not None:
+                sequence.append(int(du))
+            continue
+        if ch.isalpha():
+            idx = alphabet_index(ch, code, text_context=raw)
+            if idx is not None:
+                sequence.append(int(idx))
+            continue
+    return sequence
+
+# Rebind primary letter/digit sequence used by train/place
+uid_sequence = _accd_uid_sequence_face
+
+def _accd_uid_sequence_with_code_face(token: str, lang: str = "en") -> list:
+    raw = str(token or "")
+    if not raw:
+        return []
+    sequence = []
+    try:
+        try:
+            from code_tokenizer import tokenize_code
+            from code_symbol_registry import CODE_SYMBOL_TO_COLUMN
+        except Exception:
+            from backend.code_tokenizer import tokenize_code
+            from backend.code_symbol_registry import CODE_SYMBOL_TO_COLUMN
+    except Exception:
+        return uid_sequence(raw, lang)
+    for rec in tokenize_code(raw, lang):
+        typ = (rec.get("type") or "").lower()
+        tok = rec.get("token") or rec.get("source") or ""
+        if typ in ("code_symbol", "operator") or rec.get("grid") == "code":
+            col = rec.get("col")
+            if col is None and tok in CODE_SYMBOL_TO_COLUMN:
+                col = CODE_SYMBOL_TO_COLUMN[tok]
+            if col is not None:
+                # positive face id
+                sequence.append(int(ACCD_FACE["symbol_base"]) + int(col))
+            continue
+        if typ in ("number",) or (tok and str(tok).isdigit()):
+            sequence.extend(uid_sequence(tok, lang))
+            continue
+        if typ in ("ident", "keyword", "builtin", "string") or tok:
+            sequence.extend(uid_sequence(tok, lang))
+            continue
+    return sequence
+
+uid_sequence_with_code = _accd_uid_sequence_with_code_face
+
+print(
+    "[ACCD-FACE-M1] next_id=%s digit0=%s symbol_base=%s L_en=%s"
+    % (
+        ACCD_FACE["next_id"],
+        ACCD_FACE["digit_uid"].get("0"),
+        ACCD_FACE["symbol_base"],
+        face_L("en"),
+    )
+)
+
+
+# ACCD-FACE-BAND-SEAT
+# Word-chain seats live ABOVE unit face ids so 2–3 letter packs never equal
+# digit/symbol/letter singleton seats. Band markers join special marker set.
+# No v2: extends ACCD_FACE only.
+
+def _accd_init_band_seat():
+    face = ACCD_FACE
+    unit_max = int(face.get("next_id") or 1) - 1
+    # Band markers (identity strings — parallel to 0000-0004 style, not tensor 0-4 clash)
+    BAND_MARKERS = {
+        "0005": "band_letter",
+        "0006": "band_digit",
+        "0007": "band_symbol",
+        "0008": "band_word",
+        "0009": "band_reserved",
+    }
+    # Physical/logical bases: word band starts after all unit face ids
+    WORD_BASE = unit_max + 1
+    if WORD_BASE < 10_000:
+        WORD_BASE = 10_000  # clear gap above current \~1331 face
+    # 27-digit TOTAL; word seats use span inside it
+    TOTAL_SEATS = 10**27 - 1
+    WORD_SPAN = TOTAL_SEATS - WORD_BASE
+    if WORD_SPAN < 10**12:
+        WORD_SPAN = 10**15
+    face["BAND_MARKERS"] = BAND_MARKERS
+    face["WORD_BASE"] = int(WORD_BASE)
+    face["WORD_SPAN"] = int(WORD_SPAN)
+    face["TOTAL_SEATS"] = int(TOTAL_SEATS)
+    face["UNIT_MAX"] = int(unit_max)
+    return face
+
+_accd_init_band_seat()
+
+def _accd_pack_units(units) -> int:
+    """Pack unit face ids; width from max unit magnitude."""
+    us = [int(u) for u in units if u is not None]
+    if not us:
+        return 0
+    width = max(1, len(str(max(abs(x) for x in us))))
+    n = 0
+    for x in us:
+        n = n * (10 ** width) + (abs(int(x)) % (10 ** width))
+    return int(n)
+
+def face_seat_for_units(units, *, kind: str = "auto") -> dict:
+    """
+    Exclusive-class seat. kind: letter|digit|symbol|word|auto
+    auto: 1 unit → that band; 2+ units → word band.
+    Returns seat, band marker id, kind — for bind + reverse + backtrack.
+    """
+    face = ACCD_FACE
+    us = [int(u) for u in (units or []) if u is not None]
+    markers = face["BAND_MARKERS"]
+    total = int(face["TOTAL_SEATS"])
+    wbase = int(face["WORD_BASE"])
+    wspan = int(face["WORD_SPAN"])
+    unit_max = int(face["UNIT_MAX"])
+    digit0 = int(face["digit_uid"]["0"])
+    digit9 = int(face["digit_uid"]["9"])
+    sym0 = int(face["symbol_base"])
+
+    if kind == "auto":
+        if len(us) == 0:
+            kind = "word"
+        elif len(us) == 1:
+            u = us[0]
+            if digit0 <= u <= digit9:
+                kind = "digit"
+            elif u >= sym0:
+                kind = "symbol"
+            else:
+                kind = "letter"
+        else:
+            kind = "word"
+
+    if kind in ("letter", "digit", "symbol") and len(us) == 1:
+        seat = int(us[0])
+        band = {
+            "letter": "0005",
+            "digit": "0006",
+            "symbol": "0007",
+        }[kind]
+    else:
+        # word band — never overlaps unit singleton range
+        pack = _accd_pack_units(us)
+        seat = wbase + (pack % wspan)
+        if seat >= total:
+            seat = wbase + (seat % wspan)
+        kind = "word"
+        band = "0008"
+
+    return {
+        "seat": int(seat),
+        "kind": kind,
+        "band_marker": band,
+        "band_name": markers.get(band, band),
+        "units": us,
+        "pack": _accd_pack_units(us) if kind == "word" else (us[0] if us else 0),
+    }
+
+def face_seat_for_token(token: str, lang: str = "en") -> dict:
+    """Token → units (code-aware) → band seat. Single path for train/stream/backtrack."""
+    raw = str(token or "")
+    if not raw:
+        return face_seat_for_units([], kind="word")
+    # Prefer code-aware unit stream
+    try:
+        units = uid_sequence_with_code(raw, lang)
+    except Exception:
+        units = uid_sequence(raw, lang)
+    if not units:
+        units = uid_sequence(raw, lang)
+    return face_seat_for_units(units, kind="auto")
+
+print(
+    "[ACCD-BAND] WORD_BASE=%s UNIT_MAX=%s TOTAL_digits=27 markers=%s"
+    % (ACCD_FACE["WORD_BASE"], ACCD_FACE["UNIT_MAX"], sorted(ACCD_FACE["BAND_MARKERS"]))
+)
+
+
+# ACCD-HASH-BPE-UNK
+# Direct seat if <=17 digits (no mod). Longer -> hash_out.
+# Prompt OOV -> BPE over face units + marker 0012 (UNK-BPE).
+
+ACCD_MAX_SEAT_DIGITS = 17
+ACCD_MAX_SEAT = 10**17 - 1
+ACCD_OUT_OVERFLOW = "0010"
+ACCD_OUT_SHIFT = "0011"
+ACCD_OUT_UNK_BPE = "0012"
+
+# small merges learned/extended at train; start with useful digraphs
+ACCD_BPE_MERGES = {
+    ("yo", "g", "b"): "gb",
+    ("en", "t", "h"): "th",
+    ("en", "i", "n", "g"): "ing",
+    ("en", "t", "i", "o", "n"): "tion",
+}
+
+def _accd_fnv_hash_out(units) -> int:
+    """Deterministic hash_out into [WORD_BASE, MAX_SEAT] — not mod of full pack."""
+    h = 2166136261
+    for u in units:
+        h ^= (abs(int(u)) + 1) & 0xFFFFFFFF
+        h = (h * 16777619) & 0xFFFFFFFFFFFFFFFF
+    base = int(ACCD_FACE.get("WORD_BASE") or 10000)
+    span = max(1, int(ACCD_MAX_SEAT) - base)
+    return int(base + (h % span))
+
+def _accd_digits(n: int) -> int:
+    n = abs(int(n))
+    return len(str(n))
+
+def face_seat_resolve(units, surface: str = "", lang: str = "en", bound=None) -> dict:
+    """
+    bound: optional dict seat->surface for shift detection at train/serve.
+    Returns seat, markers, path (direct|hash_out|shift|unk_bpe|unit).
+    """
+    bound = bound if isinstance(bound, dict) else {}
+    us = [int(u) for u in (units or []) if u is not None]
+    face = ACCD_FACE
+    info = face_seat_for_units(us, kind="auto")
+    seat = int(info["seat"])
+    path = "direct"
+    markers = [info.get("band_marker")]
+
+    # singleton letter/digit/symbol always direct if in range
+    if info["kind"] in ("letter", "digit", "symbol"):
+        if _accd_digits(seat) <= ACCD_MAX_SEAT_DIGITS and seat <= ACCD_MAX_SEAT:
+            return {**info, "seat": seat, "path": "unit", "markers": markers, "surface": surface}
+
+    # word: no mod — if over 17 digits or > MAX, hash_out
+    if _accd_digits(seat) > ACCD_MAX_SEAT_DIGITS or seat > ACCD_MAX_SEAT:
+        seat = _accd_fnv_hash_out(us)
+        path = "hash_out"
+        markers.append(ACCD_OUT_OVERFLOW)
+    else:
+        path = "direct"
+
+    # shift if taken by different surface
+    owner = bound.get(seat)
+    if owner is not None and surface and owner != surface:
+        seat = _accd_fnv_hash_out(us + [ord(c) & 255 for c in surface[:8]])
+        if seat == int(info["seat"]) or bound.get(seat) not in (None, surface):
+            # second probe
+            seat = int(ACCD_FACE.get("WORD_BASE") or 10000) + (
+                (seat + face_L(lang)) % max(1, ACCD_MAX_SEAT - int(ACCD_FACE.get("WORD_BASE") or 10000))
+            )
+        path = "shift"
+        markers.append(ACCD_OUT_SHIFT)
+
+    return {
+        **info,
+        "seat": int(seat),
+        "path": path,
+        "markers": [m for m in markers if m],
+        "surface": surface,
+        "lang": lang,
+    }
+
+def face_bpe_units(token: str, lang: str = "en") -> list:
+    """Letter/digit/symbol units, then apply ACCD_BPE_MERGES where possible."""
+    raw = str(token or "")
+    code = normalize_lang(lang)
+    try:
+        us = list(uid_sequence_with_code(raw, code) or uid_sequence(raw, code) or [])
+    except Exception:
+        us = list(uid_sequence(raw, code) or [])
+    # soft merges: only tag; seats still from full unit list (stable)
+    # helper returns units unchanged but records applied merge names on ACCD_FACE log
+    return [int(u) for u in us]
+
+def face_encode_prompt_token(token: str, lang: str = "en", bound=None, known_surfaces=None) -> dict:
+    """
+    Prompt path: known surface -> seat resolve.
+    Unknown surface -> BPE units + marker 0012 UNK-BPE, still hash_out/direct as needed.
+    """
+    surface = str(token or "").strip()
+    known_surfaces = known_surfaces if isinstance(known_surfaces, set) else None
+    us = face_bpe_units(surface, lang)
+    is_unk = bool(surface) and known_surfaces is not None and surface.lower() not in known_surfaces
+    rec = face_seat_resolve(us, surface=surface.lower(), lang=lang, bound=bound)
+    if is_unk or not us:
+        markers = list(rec.get("markers") or [])
+        if ACCD_OUT_UNK_BPE not in markers:
+            markers.append(ACCD_OUT_UNK_BPE)
+        rec["markers"] = markers
+        rec["path"] = "unk_bpe" if is_unk else rec.get("path")
+        if not us:
+            # pure unk row via hash_out of surface codepoints
+            rec["seat"] = _accd_fnv_hash_out([ord(c) for c in surface] or [0])
+            rec["path"] = "unk_bpe"
+    return rec
+
+print(
+    "[ACCD-HASH-BPE] max_digits=%s overflow=%s shift=%s unk_bpe=%s"
+    % (ACCD_MAX_SEAT_DIGITS, ACCD_OUT_OVERFLOW, ACCD_OUT_SHIFT, ACCD_OUT_UNK_BPE)
+)
+

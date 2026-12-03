@@ -24,7 +24,29 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 R_ROWS = 64
-N_COLS = 54
+# ACCD-GRID-COLS-FROM-FACE: C from global face unit count (not 54/46/26)
+def _accd_grid_cols() -> int:
+    try:
+        from tokenizer.tokenizer import ACCD_FACE
+        n = int(ACCD_FACE.get("next_id") or 0)
+        if n > 0:
+            return n
+    except Exception:
+        pass
+    try:
+        from tokenizer import ACCD_FACE
+        n = int(ACCD_FACE.get("next_id") or 0)
+        if n > 0:
+            return n
+    except Exception:
+        pass
+    return 54  # legacy floor only if face missing
+
+N_COLS = _accd_grid_cols()
+
+def grid_cols() -> int:
+    return int(_accd_grid_cols())
+
 ROW_MIN, ROW_MAX = 1, 64
 COL_MIN, COL_MAX = 0, 53
 

@@ -150,13 +150,22 @@ from tokenizer import (
 # KEYBOARD / CANONICAL GSP
 # ============================================================================
 
-from keyboard import (
-    calculate_lsum,
-    calculate_ssum,
-    first_letter_index,
-    gsp_place,
-    normalise,
-)
+try:
+    from memory.keyboard import (
+        gsp_place,
+        elastic_cloud,
+        calculate_lsum,
+        calculate_ssum,
+        first_letter_index,
+    )
+except ImportError:
+    from keyboard import (
+        gsp_place,
+        elastic_cloud,
+        calculate_lsum,
+        calculate_ssum,
+        first_letter_index,
+    )
 
 
 # ============================================================================
@@ -185,7 +194,28 @@ except ImportError:
 
 GRID_ROWS = 64
 
-GRID_COLS = 46
+# ACCD-GRID-COLS-FROM-FACE
+def _accd_grid_cols() -> int:
+    try:
+        from tokenizer.tokenizer import ACCD_FACE
+        n = int(ACCD_FACE.get("next_id") or 0)
+        if n > 0:
+            return n
+    except Exception:
+        try:
+            from tokenizer import ACCD_FACE
+            n = int(ACCD_FACE.get("next_id") or 0)
+            if n > 0:
+                return n
+        except Exception:
+            pass
+    try:
+        from gsp_chain import N_COLS
+        return int(N_COLS)
+    except Exception:
+        return 46
+
+GRID_COLS = _accd_grid_cols()
 
 
 # ============================================================================

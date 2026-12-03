@@ -392,9 +392,10 @@ LETTER_GRID_R = 1
 # Word placement is always reduced against 26 rows.
 WORD_GRID_R = 26
 
-# The physical word grid is 46 columns × 26 rows.
+# ACCD-WORD-GRID-COLS-FACE: cols from face; rows stay 26
 WORD_GRID_COLUMNS = 46
 WORD_GRID_ROWS = 26
+
 
 # These remain metadata only.
 FORWARD_D = 5
@@ -2654,6 +2655,10 @@ def _accd_build_global_face():
     return face
 
 ACCD_FACE = _accd_build_global_face()
+WORD_GRID_COLUMNS = int(ACCD_FACE.get('next_id') or WORD_GRID_COLUMNS)
+WORD_GRID_ROWS = 26
+WORD_GRID_R = 26
+
 
 def face_digit_uid(ch: str) -> int | None:
     if ch and ch[0].isdigit():

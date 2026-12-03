@@ -111,6 +111,23 @@ from typing import Dict, Iterable, List, Optional, Tuple
 # English GSP remains 26 columns.
 ENGLISH_COLUMNS = 26
 
+# ACCD-GSP-PLACE-C-FACE: place/crawl C = face width; ENGLISH_COLUMNS stays keymap only
+def _place_C() -> int:
+    try:
+        from memory.memory_grid import GRID_COLS
+        return int(GRID_COLS)
+    except Exception:
+        try:
+            from memory_grid import GRID_COLS
+            return int(GRID_COLS)
+        except Exception:
+            try:
+                from gsp_chain import N_COLS
+                return int(N_COLS)
+            except Exception:
+                return int(ENGLISH_COLUMNS)
+
+
 # Existing keyboard grid.
 KEYBOARD_COLUMNS = 36
 
@@ -791,9 +808,9 @@ def gsp_place(
     c: int,
     K: int = 5,
     D: int = 8,
-    C: int = ENGLISH_COLUMNS,
+    C: int | None = None,
     R: int = GRID_ROWS,
-) -> dict:
+) -> dict:  # ACCD-GSP-PLACE-C-FACE
     """
     Return start_row, primary_cell, and K GSP cells.
 
@@ -806,6 +823,10 @@ def gsp_place(
         col_k = (c + k) mod C
     """
 
+    if C is None:
+        C = _place_C()
+    C = int(C)
+    R = int(R)
     start_row = (
         (Lsum + Ssum - 1) % R
     ) + 1

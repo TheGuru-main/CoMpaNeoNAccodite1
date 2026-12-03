@@ -2172,3 +2172,185 @@ def _accd_register_chain(uids, lang="en"):
 
 print("[ACCD] map seat: seat = chain_uID % TOTAL_SEATS; TOTAL=", ACCD_TOTAL_SEATS)
 
+
+# ACCD-TRAIN-SEAT-FACE
+# Single seat authority: tokenizer face_seat_resolve / face_encode_prompt_token.
+# Logical seat (direct|hash_out|band) -> dense physical row for MiniCompanionAI.
+# No letter_chain_id hash; no chain_to_row embed_rows clamp as identity.
+
+def _accd_face_encode_api():
+    try:
+        from tokenizer.tokenizer import (
+            face_encode_prompt_token,
+            face_seat_resolve,
+            face_seat_for_token,
+            ACCD_FACE,
+            ACCD_MAX_SEAT,
+        )
+        return face_encode_prompt_token, face_seat_resolve, face_seat_for_token, ACCD_FACE, ACCD_MAX_SEAT
+    except Exception:
+        from tokenizer import (
+            face_encode_prompt_token,
+            face_seat_resolve,
+            face_seat_for_token,
+            ACCD_FACE,
+            ACCD_MAX_SEAT,
+        )
+        return face_encode_prompt_token, face_seat_resolve, face_seat_for_token, ACCD_FACE, ACCD_MAX_SEAT
+
+# physical table state for one build_vocab / encode pass
+_ACCD_TRAIN_SEAT = {
+    "logical_to_row": {},   # logical seat int -> dense row
+    "row_to_logical": {},
+    "row_to_surface": {},
+    "surface_to_row": {},
+    "known_surfaces": set(),
+    "next_row": 4,          # 0 pad, 1 unk, 2 start, 3 end
+    "bound": {},            # logical seat -> surface (exclusive)
+}
+
+def _accd_reset_train_seat():
+    _ACCD_TRAIN_SEAT["logical_to_row"].clear()
+    _ACCD_TRAIN_SEAT["row_to_logical"].clear()
+    _ACCD_TRAIN_SEAT["row_to_surface"].clear()
+    _ACCD_TRAIN_SEAT["surface_to_row"].clear()
+    _ACCD_TRAIN_SEAT["known_surfaces"].clear()
+    _ACCD_TRAIN_SEAT["bound"].clear()
+    _ACCD_TRAIN_SEAT["next_row"] = 4
+
+def _accd_bind_surface(surface: str, lang: str = "en") -> int:
+    """Bind surface via face encoder; return dense physical row."""
+    surface = (surface or "").strip()
+    if not surface:
+        return 1  # unk row
+    key = surface.lower()
+    st = _ACCD_TRAIN_SEAT
+    if key in st["surface_to_row"]:
+        return int(st["surface_to_row"][key])
+    enc, resolve, for_tok, face, max_seat = _accd_face_encode_api()
+    rec = enc(surface, lang, bound=st["bound"], known_surfaces=st["known_surfaces"] or None)
+    # During train build, treat as known once we bind
+    logical = int(rec["seat"])
+    # exclusive: if logical owned by other surface, face already shift/hash_out
+    owner = st["bound"].get(logical)
+    if owner is not None and owner != key:
+        rec = resolve(rec.get("units") or [], surface=key, lang=lang, bound=st["bound"])
+        logical = int(rec["seat"])
+    st["bound"][logical] = key
+    st["known_surfaces"].add(key)
+    if logical in st["logical_to_row"]:
+        row = int(st["logical_to_row"][logical])
+        st["surface_to_row"][key] = row
+        st["row_to_surface"][row] = key
+        return row
+    row = int(st["next_row"])
+    st["next_row"] = row + 1
+    st["logical_to_row"][logical] = row
+    st["row_to_logical"][row] = logical
+    st["row_to_surface"][row] = key
+    st["surface_to_row"][key] = row
+    return row
+
+def build_vocab(records, embed_rows=None):
+    """Open table from face seats; physical size = bound rows only."""
+    _accd_reset_train_seat()
+    vocab = {"<pad>": 0, "<unk>": 1, "<start>": 2, "<end>": 3}
+    reverse = {0: "<pad>", 1: "<unk>", 2: "<start>", 3: "<end>"}
+    for rec in records or []:
+        lang = (rec.get("lang") or "en") if isinstance(rec, dict) else "en"
+        text = ""
+        if isinstance(rec, dict):
+            text = rec.get("text") or rec.get("content") or ""
+            toks = rec.get("tokens") or []
+        else:
+            toks = []
+        words = []
+        if toks:
+            for t in toks:
+                if isinstance(t, dict):
+                    w = t.get("normalized") or t.get("original") or t.get("token") or ""
+                else:
+                    w = str(t)
+                if w.strip():
+                    words.append(w.strip())
+        if not words and text:
+            words = [w for w in str(text).replace("\n", " ").split() if w]
+        for w in words:
+            row = _accd_bind_surface(w, lang)
+            key = w.lower()
+            vocab[key] = row
+            vocab[w] = row
+            reverse[row] = key
+    # also expose logical map for debug
+    n = int(_ACCD_TRAIN_SEAT["next_row"])
+    build_vocab._embed_rows = max(n, 8)
+    build_vocab._logical_to_row = dict(_ACCD_TRAIN_SEAT["logical_to_row"])
+    build_vocab._bound = dict(_ACCD_TRAIN_SEAT["bound"])
+    build_vocab._known = set(_ACCD_TRAIN_SEAT["known_surfaces"])
+    print(
+        "[ACCD-TRAIN-SEAT] physical_rows=%s bound=%s known=%s"
+        % (build_vocab._embed_rows, len(build_vocab._bound), len(build_vocab._known))
+    )
+    return vocab, reverse
+
+def encode_records(records, vocab, embed_rows=None):
+    """start + dense rows from face bind + end. last_identity = logical seats."""
+    pad, unk, start, end = 0, 1, 2, 3
+    out = []
+    identities = []
+    known = set(getattr(build_vocab, "_known", None) or _ACCD_TRAIN_SEAT["known_surfaces"])
+    bound = dict(getattr(build_vocab, "_bound", None) or _ACCD_TRAIN_SEAT["bound"])
+    try:
+        enc, resolve, for_tok, face, max_seat = _accd_face_encode_api()
+    except Exception as e:
+        print("[ACCD-TRAIN-SEAT] face api missing", e)
+        enc = None
+    for rec in records or []:
+        lang = (rec.get("lang") or "en") if isinstance(rec, dict) else "en"
+        text = ""
+        toks = []
+        if isinstance(rec, dict):
+            text = rec.get("text") or rec.get("content") or ""
+            toks = rec.get("tokens") or []
+        words = []
+        if toks:
+            for t in toks:
+                if isinstance(t, dict):
+                    w = t.get("normalized") or t.get("original") or t.get("token") or ""
+                else:
+                    w = str(t)
+                if str(w).strip():
+                    words.append(str(w).strip())
+        if not words and text:
+            words = [w for w in str(text).replace("\n", " ").split() if w]
+        ids = [start]
+        ident = ["0003"]
+        for w in words:
+            key = w.lower()
+            if key in _ACCD_TRAIN_SEAT["surface_to_row"]:
+                row = int(_ACCD_TRAIN_SEAT["surface_to_row"][key])
+                logical = int(_ACCD_TRAIN_SEAT["row_to_logical"].get(row, -1))
+            elif key in (vocab or {}):
+                row = int(vocab[key])
+                logical = int(_ACCD_TRAIN_SEAT["row_to_logical"].get(row, -1))
+            else:
+                # OOV at encode: face path + unk_bpe; bind densifies if training continues
+                row = _accd_bind_surface(w, lang)
+                logical = int(_ACCD_TRAIN_SEAT["row_to_logical"].get(row, -1))
+                if enc:
+                    try:
+                        r = enc(w, lang, bound=bound, known_surfaces=known)
+                        logical = int(r.get("seat") or logical)
+                    except Exception:
+                        pass
+            ids.append(row)
+            ident.append(logical if logical >= 0 else w)
+        ids.append(end)
+        ident.append("0004")
+        out.append(ids)
+        identities.append(ident)
+    encode_records.last_identity = identities
+    return out
+
+print("[ACCD-TRAIN-SEAT] face seat wire bound: logical face -> dense rows")
+

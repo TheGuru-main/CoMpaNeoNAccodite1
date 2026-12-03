@@ -388,45 +388,31 @@ class GridCrawler:
 
     
     def _content_place_meta(self, text: str, lang: str = "en") -> Dict[str, Any]:
-        """Authoritative L/S/c/start_row — same as gsp_chain / MemoryGrid place."""
+        """ACCD-A1: L/S/c/start_row only from content_place_from_name (face chain)."""
         text = str(text or "")
         active = self.resolve_language(lang) if hasattr(self, "resolve_language") else (lang or "en")
         try:
             from gsp_chain import content_place_from_name
             info = content_place_from_name(text, active) or {}
         except Exception as e:
-            print("[GridCrawler] content_place:", type(e).__name__, e)
-            info = {}
-        if info.get("start_row") is not None:
-            return {
-                "normalized": info.get("name") or text,
-                "lang": info.get("lang") or active,
-                "L": int(info.get("L") or 1),
-                "S": abs(int(info.get("S") or 0)),
-                "c": int(info["c"] if info.get("c") is not None else (info.get("start_col") or 0)),
-                "start_row": int(info["start_row"]),
-                "start_col": int(info["c"] if info.get("c") is not None else (info.get("start_col") or 0)),
-                "uid": info.get("uid"),
-                "source": "content_place_from_name",
-            }
-        # rare fallback keyboard
-        normalized = normalise(text, active)
-        Lsum = calculate_lsum(normalized, active)
-        Ssum = calculate_ssum(normalized, active)
-        c = first_letter_index(normalized, active)
-        result = gsp_place(Lsum=Lsum, Ssum=Ssum, c=c, K=0, D=0, C=self.cols, R=self.rows)
+            raise RuntimeError(
+                "crawl entry requires content_place_from_name: %s: %s" % (type(e).__name__, e)
+            ) from e
+        if info.get("start_row") is None and not info.get("L") and not info.get("S"):
+            raise RuntimeError("content_place_from_name returned empty for crawl entry")
         return {
-            "normalized": normalized,
-            "lang": active,
-            "L": int(Lsum),
-            "S": abs(int(Ssum)),
-            "c": int(c),
-            "start_row": int(result.get("start_row") or 1),
-            "start_col": int(c),
-            "uid": None,
-            "source": "keyboard_fallback",
+            "normalized": info.get("name") or text,
+            "L": int(info.get("L") or 0),
+            "S": abs(int(info.get("S") or 0)),
+            "c": int(info.get("c") if info.get("c") is not None else (info.get("start_col") or 0)),
+            "start_row": int(info.get("start_row") or 0),
+            "start_col": int(info.get("c") if info.get("c") is not None else (info.get("start_col") or 0)),
+            "uid": info.get("uid") or info.get("uid_str"),
+            "source": "content_place_from_name",
+            "cells": info.get("cells"),
         }
 
+    
     def canonical_start_row(
         self,
         text: str,

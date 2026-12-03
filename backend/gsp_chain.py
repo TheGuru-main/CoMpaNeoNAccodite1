@@ -282,9 +282,9 @@ def effective_col_modulus(lang: str) -> int:
             A = max(1, len(_tok_alphabet_for(resolved)))
         except Exception:
             A = 26
-    if A >= N_COLS:
-        return N_COLS
-    return int(A)
+    # ACCD-A1-NO-CLAMP-54: place C is face GRID width; letter index still 0..A-1
+    # callers use N_COLS / grid_cols() for mod C; do not shrink face to alphabet
+    return int(A) if A > 0 else 26
 
 
 

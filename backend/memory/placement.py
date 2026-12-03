@@ -721,10 +721,11 @@ def place_full_text(
             "symbol_uids": _cp.get("symbol_uids"),
         }
     except Exception as _e:
-        L = calculate_lsum(normalized_text, signal.language)
-        S = abs(int(calculate_full_text_s(uid) or 0))
-        c = resolve_column(signal, fallback_text=normalized_text, columns=C)
-        final_gsp = {"source": "fallback_keyboard", "error": type(_e).__name__}
+        # ACCD-A1-CONTENT-PLACE-ONLY: never keyboard Lsum / randomized full_text S
+        raise RuntimeError(
+            "content_place_from_name required for full-text place: %s: %s"
+            % (type(_e).__name__, _e)
+        ) from _e
 
     final_metadata = {
         "placement_identity": (
@@ -827,18 +828,18 @@ def place_token(
         signal.language,
     )
 
-    # Token entries are text-derived objects.
-    # Therefore they use the content_place full-text path.
+    # ACCD-A1-TOKEN-CONTENT: L/S/c from content_place_from_name only
+    try:
+        from gsp_chain import content_place_from_name
+        _cp = content_place_from_name(token, signal.language) or {}
+        L = int(_cp.get("L") or max(1, len(token or "")))
+        S = abs(int(_cp.get("S") or 0))
+        c = int(_cp.get("c") if _cp.get("c") is not None else (_cp.get("start_col") or 0))
+    except Exception as _e:
+        raise RuntimeError(
+            "content_place_from_name required for token place: %s" % type(_e).__name__
+        ) from _e
 
-    S = calculate_full_text_s(
-        uid
-    )
-
-    c = resolve_column(
-        signal,
-        fallback_text=token,
-        columns=C,
-    )
 
     final_metadata = {
         "token": signal.token,

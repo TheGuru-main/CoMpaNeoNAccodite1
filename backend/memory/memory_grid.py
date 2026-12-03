@@ -157,6 +157,7 @@ try:
         calculate_lsum,
         calculate_ssum,
         first_letter_index,
+        normalise,
     )
 except ImportError:
     from keyboard import (
@@ -165,6 +166,7 @@ except ImportError:
         calculate_lsum,
         calculate_ssum,
         first_letter_index,
+        normalise,
     )
 
 
@@ -649,15 +651,10 @@ class MemoryGrid:
                 "source": "content_place_from_name",
             }
         else:
-            # last resort keyboard (should be rare)
-            Lsum = calculate_lsum(normalized, resolved_lang)
-            Ssum = calculate_ssum(normalized, resolved_lang)
-            c = first_letter_index(normalized, resolved_lang)
-            placement = gsp_place(
-                Lsum=Lsum, Ssum=Ssum, c=c, K=0, D=0, C=self.cols, R=self.rows,
+            # ACCD-A2-PLACE-CONTENT-ONLY
+            raise RuntimeError(
+                "MemoryGrid place requires content_place_from_name (face L/S/c)"
             )
-            start_row = _normalise_row(placement.get("start_row", 1), self.rows)
-            start_col = _normalise_col(c, self.cols)
 
         return {
             "normalized": normalized,

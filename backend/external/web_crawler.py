@@ -414,6 +414,22 @@ class WebCrawler:
                 print(f"[web_crawler] mixer failed: {type(e).__name__}: {e}")
 
 
+        # ACCD-A2-STAMP-CONTENT-PLACE: same face L/S/c as crawl entry
+        metadata = dict(metadata or {})
+        try:
+            from gsp_chain import content_place_from_name
+            _cp = content_place_from_name(text, lang) or {}
+            metadata["gsp"] = {
+                "L": _cp.get("L"),
+                "S": _cp.get("S"),
+                "c": _cp.get("c"),
+                "start_row": _cp.get("start_row"),
+                "start_col": _cp.get("start_col") or _cp.get("c"),
+                "uid": _cp.get("uid") or _cp.get("uid_str"),
+                "source": "content_place_from_name",
+            }
+        except Exception as _e:
+            metadata["gsp_error"] = "%s: %s" % (type(_e).__name__, _e)
         try:
             doc_id = self.memory.add_document(
                 text=text,

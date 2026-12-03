@@ -1145,6 +1145,24 @@ def _chunk_text_for_grid(text: str, max_chars: int = 1299, min_chars: int = 40):
         out.append(buf)
     return out or ([text[:max_chars]] if text else [])
 
+
+# ACCD-A2-SEED-GSP-STAMP
+def _seed_gsp_meta(text: str, lang: str = "en") -> dict:
+    try:
+        from gsp_chain import content_place_from_name
+        cp = content_place_from_name(text, lang) or {}
+        return {
+            "L": cp.get("L"),
+            "S": cp.get("S"),
+            "c": cp.get("c"),
+            "start_row": cp.get("start_row"),
+            "start_col": cp.get("start_col") or cp.get("c"),
+            "uid": cp.get("uid") or cp.get("uid_str"),
+            "source": "content_place_from_name",
+        }
+    except Exception as e:
+        return {"gsp_error": "%s: %s" % (type(e).__name__, e)}
+
 def seed_crawl(
     *,
     grid=None,
@@ -1269,6 +1287,7 @@ def seed_crawl(
                                     "attempt": attempts,
                                     "unique_index": unique_ok,
                                     "lang": _lang,
+                                    "gsp": _seed_gsp_meta(body, _lang),
                                 },
                             )
                         except Exception as e:

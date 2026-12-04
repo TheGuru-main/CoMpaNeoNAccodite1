@@ -130,12 +130,19 @@ from code_languages import (
 def resolve_prompt_domain(user_text: str = "", intent: Any = None, explicit: str = "") -> str:
     """
     Map user intent → PROMPTS key.
-    research | plan | board | board_light | general (caller may override).
-    Does not invent new classifiers; thin keyword + intent fields only.
+    research | plan | board | board_light | general | coding (caller may override).
+    ACCD-B1: also #plan #analyze #integrate #debug #assign markers.
     """
-    ex = (explicit or "").strip().lower()
-    if ex in ("research", "plan", "board", "board_light", "general", "coding"):
-        return ex
+    ex = (explicit or "").strip().lower().lstrip("#")
+    if ex in ("research", "plan", "board", "board_light", "general", "coding",
+              "analyze", "integrate", "debug", "assign"):
+        # markers map onto existing prompt keys
+        return {
+            "analyze": "board_light",
+            "integrate": "board",
+            "debug": "board_light",
+            "assign": "plan",
+        }.get(ex, ex)
 
     blob = " " + (user_text or "").lower() + " "
     intent_s = ""
@@ -147,7 +154,18 @@ def resolve_prompt_domain(user_text: str = "", intent: Any = None, explicit: str
             intent_s = str(intent).lower()
             blob += " " + intent_s + " "
 
-    # plan / roadmap before research (roadmap often contains "research")
+    # explicit hash markers in text
+    if "#analyze" in blob or " #analyze" in blob:
+        return "board_light"
+    if "#debug" in blob:
+        return "board_light"
+    if "#integrate" in blob:
+        return "board"
+    if "#assign" in blob:
+        return "plan"
+    if "#plan" in blob:
+        return "plan"
+
     plan_keys = ("roadmap", "milestone", "milestones", " plan ", "planning", "phased", "next steps")
     if any(k in blob for k in plan_keys) and "build now" not in blob and "implement now" not in blob:
         return "plan"
@@ -161,6 +179,7 @@ def resolve_prompt_domain(user_text: str = "", intent: Any = None, explicit: str
     if " expert board" in blob or "full board" in blob or "critique" in blob or "review board" in blob:
         return "board"
 
+    # coding signals → still general domain; code_mode flag owns coding directive
     return "general"
 
 
@@ -561,8 +580,55 @@ def temperament_directive(key: str) -> str:
 # CODING-AGENT IF-BRANCHES (added only when code_mode is on)
 # ==============================================================================
 
+
+# ACCD-B1-TASK-MARKERS
+TASK_MARKERS_DIRECTIVE = """
+TASK MARKERS (explicitness; set by user text, UI chip, or classifier):
+#plan | #analyze | #integrate | #debug | #assign
+
+When present, follow the marker. Multiple markers: #analyze → #plan → #integrate|#debug → #assign unless user overrides.
+State the inferred marker once if missing but clear ("Treating as #debug").
+
+#plan
+  - Phases, dependencies, acceptance checks, non-goals.
+  - No fs.write / build / grid place unless user said build/implement now.
+  - Seats: PLANNER → TECHNICAL → CRITIC.
+
+#analyze
+  - Inspect only: structure, risks, ownership (user phone vs org phone), GSP vs PSTM.
+  - Tools: fs.read_file, fs.list_dir, fs.glob, lsp.*, web.http.get if facts missing.
+  - No mutate. Seats: RESEARCHER → TECHNICAL → CRITIC.
+
+#integrate
+  - Wire end-to-end (files, APIs, room docs, codespace).
+  - Board first; team room → HITL confirm before mutators.
+  - Seats: TECHNICAL → API_CONTRACT → CRITIC (+ PLANNER if large).
+
+#debug
+  - Name defect before write. Smallest fix. Board_light before fs.write.
+  - Seats: TECHNICAL → CRITIC.
+
+#assign
+  - Owners, due times, milestones only after confirm in team rooms.
+  - Never assign across owner phone; PSTM scopes worker view.
+  - Seats: PLANNER → CRITIC.
+
+Every explicit multi-step or mutating path still runs board seats before tools.
+TEAM ROOM CODING / TERMINAL — SOURCE OF TRUTH:
+  - Active codespace/repo bound to this room (owner phone scope) is the only tree for fs.*, acd.*, onterminaljobs.*, build.*, test.*, github.*.
+  - Inspect that repo first (fs.list_dir / fs.read_file / acd status). Do not invent paths from other rooms or global sandbox.
+  - Terminal jobs run under that repo root only. Placement uses content_place (L,S,c); do not invent start_row.
+  - Never cross owner phone or another room's repo.
+"""
+
 CODING_AGENT_IF_BRANCHES = """
 CODING ROUTING (follow these if-branches when code_mode is on):
+
+if team room / active project:
+  -> THIS ROOM'S CURRENT REPO is the only source of truth for code and terminal jobs.
+  -> fs.list_dir / fs.read_file / acd status on that root before any write or onterminaljobs.
+  -> never open another tenant path or platform seed paths for coding.
+
 
 if the user reports a bug or error:
   -> read the failing file with fs.read_file, and run lsp.diagnostics or build.compile if relevant. Name the defect before editing.
@@ -1564,8 +1630,15 @@ class PromptManager:
         )
         parts.append(AGENTIC_EXECUTION_DIRECTIVE)
         if code_mode:
+            parts.append(TASK_MARKERS_DIRECTIVE.strip())
             parts.append(AGENTIC_CODING_DIRECTIVE)
             parts.append(CODING_AGENT_IF_BRANCHES.strip())
+        else:
+            # markers still apply for plan/analyze/integrate outside pure code mode
+            try:
+                parts.append(TASK_MARKERS_DIRECTIVE.strip())
+            except NameError:
+                pass
         temp_key = normalize_temperament(temp)
         parts.append(f"Country: {c} | Language: {lang} | Temperament: {temp_key}")
         # Board / plan / research templates when domain matches PROMPTS keys

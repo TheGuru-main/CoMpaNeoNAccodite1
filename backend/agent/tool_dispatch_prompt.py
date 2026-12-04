@@ -74,6 +74,11 @@ if none apply:
   → answer from context; honor temperament; stay short
 
 No flight APIs. For travel, ask for itinerary text or known times.
+
+# ACCD-B1-REPO-SOT
+if team room coding or terminal job:
+  → only active room-bound repo root (fs / acd / onterminaljobs / build / github mutate)
+  → inspect list_dir first; never another tenant path
 """
 
 

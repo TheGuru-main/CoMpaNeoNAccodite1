@@ -6459,3 +6459,204 @@ window.accdPersistStreamAi = async function (text, serverPersist, options) {
   // Persist AI / messages use currentRoomId as-is (public)
   console.log("[ACCD] frontline room_id only");
 })();
+
+// =============================================================================
+
+
+// =============================================================================
+// ACCD-B3-HITL-ARTIFACTS — collapsible bubbles, HITL card, image/file/zip stage
+// =============================================================================
+(function () {
+  function _esc(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function makeCollapsible(msgEl, previewText) {
+    if (!msgEl || msgEl.dataset.collapseWired) return;
+    msgEl.dataset.collapseWired = "1";
+    msgEl.classList.add("collapsible-msg");
+    var body = msgEl.querySelector(".msg-body");
+    if (!body) {
+      body = document.createElement("div");
+      body.className = "msg-body";
+      while (msgEl.firstChild) body.appendChild(msgEl.firstChild);
+      msgEl.appendChild(body);
+    }
+    var prev = document.createElement("div");
+    prev.className = "msg-collapse-preview";
+    prev.textContent = (previewText || body.textContent || "").trim().slice(0, 120) || "Message";
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "msg-collapse-toggle";
+    btn.setAttribute("aria-expanded", "true");
+    btn.innerHTML = '<i class="fa-solid fa-chevron-down"></i> <span>Collapse</span>';
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var collapsed = msgEl.classList.toggle("msg-collapsed");
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      btn.innerHTML = collapsed
+        ? '<i class="fa-solid fa-chevron-right"></i> <span>Expand</span>'
+        : '<i class="fa-solid fa-chevron-down"></i> <span>Collapse</span>';
+    });
+    msgEl.insertBefore(btn, body);
+    msgEl.insertBefore(prev, body);
+  }
+  window.accdMakeCollapsible = makeCollapsible;
+
+  window.accdCollapseAllRoomMessages = function (collapsed) {
+    var box = document.getElementById("chatBox");
+    if (!box) return;
+    box.querySelectorAll(".message").forEach(function (el) {
+      makeCollapsible(el, el.textContent);
+      if (collapsed) {
+        el.classList.add("msg-collapsed");
+        var b = el.querySelector(".msg-collapse-toggle");
+        if (b) {
+          b.setAttribute("aria-expanded", "false");
+          b.innerHTML = '<i class="fa-solid fa-chevron-right"></i> <span>Expand</span>';
+        }
+      }
+    });
+  };
+
+  window.accdRenderHitlCard = function (opts) {
+    opts = opts || {};
+    var card = document.createElement("div");
+    card.className = "hitl-card message ai";
+    card.dataset.hitl = "1";
+    var steps = Array.isArray(opts.steps) ? opts.steps : [];
+    var stepsHtml = steps.map(function (s, i) {
+      var id = _esc(s.id || ("s" + i));
+      var lab = _esc(s.label || s.id || ("Step " + (i + 1)));
+      var ck = s.checked === false ? "" : " checked";
+      return '<li><label><input type="checkbox" data-hitl-step="' + id + '"' + ck + "/> " + lab + "</label></li>";
+    }).join("");
+    card.innerHTML =
+      "<h4>" + _esc(opts.title || "Confirm before execute") + "</h4>" +
+      '<ul class="hitl-steps">' + stepsHtml + "</ul>" +
+      '<div class="hitl-artifact-host" data-hitl-artifacts></div>' +
+      '<div class="hitl-actions">' +
+      '<button type="button" class="hitl-approve">Approve &amp; Run</button>' +
+      '<button type="button" class="hitl-deny">Deny</button>' +
+      "</div>";
+    var approve = card.querySelector(".hitl-approve");
+    var deny = card.querySelector(".hitl-deny");
+    if (approve) {
+      approve.addEventListener("click", function () {
+        var selected = [];
+        card.querySelectorAll("input[data-hitl-step]").forEach(function (inp) {
+          if (inp.checked) selected.push(inp.getAttribute("data-hitl-step"));
+        });
+        card.classList.add("hitl-done");
+        if (typeof opts.onApprove === "function") opts.onApprove(selected, card);
+      });
+    }
+    if (deny) {
+      deny.addEventListener("click", function () {
+        card.classList.add("hitl-done");
+        if (typeof opts.onDeny === "function") opts.onDeny(card);
+      });
+    }
+    makeCollapsible(card, opts.title || "HITL");
+    var box = document.getElementById("chatBox");
+    if (box) {
+      box.appendChild(card);
+      box.scrollTop = box.scrollHeight;
+    }
+    return card;
+  };
+
+  window.accdRenderArtifactStage = function (opts) {
+    opts = opts || {};
+    var kind = (opts.kind || "file").toLowerCase();
+    var url = opts.url || opts.href || "";
+    var name = opts.name || opts.filename || "artifact";
+    var stage = document.createElement("div");
+    stage.className = "artifact-stage";
+    stage.dataset.kind = kind;
+    var label = document.createElement("div");
+    label.className = "artifact-label";
+    label.textContent = (opts.label || kind.toUpperCase()) + " · preview";
+    stage.appendChild(label);
+    if (kind === "image" && url) {
+      var img = document.createElement("img");
+      img.className = "artifact-image";
+      img.src = url;
+      img.alt = name;
+      img.loading = "lazy";
+      img.addEventListener("click", function () { window.open(url, "_blank"); });
+      stage.appendChild(img);
+    } else {
+      var row = document.createElement("div");
+      row.className = "artifact-file-row";
+      var meta = document.createElement("div");
+      meta.className = "artifact-meta";
+      meta.textContent = name + (opts.size ? " · " + opts.size : "");
+      row.appendChild(meta);
+      if (url) {
+        var a = document.createElement("a");
+        a.className = "artifact-dl";
+        a.href = url;
+        a.download = name;
+        a.textContent = "Download";
+        a.rel = "noopener";
+        row.appendChild(a);
+      }
+      stage.appendChild(row);
+      if (opts.previewHtml) {
+        var frame = document.createElement("div");
+        frame.className = "artifact-preview-frame";
+        frame.style.overflow = "auto";
+        frame.style.padding = "0.5rem";
+        frame.innerHTML = opts.previewHtml;
+        stage.appendChild(frame);
+      } else if (opts.previewText) {
+        var pre = document.createElement("pre");
+        pre.className = "artifact-preview-frame";
+        pre.style.overflow = "auto";
+        pre.style.padding = "0.5rem";
+        pre.style.fontSize = "0.8rem";
+        pre.textContent = String(opts.previewText).slice(0, 4000);
+        stage.appendChild(pre);
+      } else if (kind === "zip" && Array.isArray(opts.entries)) {
+        var pre2 = document.createElement("pre");
+        pre2.className = "artifact-preview-frame";
+        pre2.style.overflow = "auto";
+        pre2.style.padding = "0.5rem";
+        pre2.style.fontSize = "0.8rem";
+        pre2.textContent = opts.entries.slice(0, 40).join("\n");
+        stage.appendChild(pre2);
+      }
+    }
+    var host = opts.host || (opts.hitlCard && opts.hitlCard.querySelector("[data-hitl-artifacts]")) || null;
+    if (host) {
+      host.appendChild(stage);
+    } else {
+      var box = document.getElementById("chatBox");
+      if (box) {
+        var wrap = document.createElement("div");
+        wrap.className = "message ai";
+        wrap.appendChild(stage);
+        makeCollapsible(wrap, name);
+        box.appendChild(wrap);
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+    return stage;
+  };
+
+  var box = document.getElementById("chatBox");
+  if (box && typeof MutationObserver !== "undefined") {
+    new MutationObserver(function (muts) {
+      muts.forEach(function (m) {
+        m.addedNodes.forEach(function (n) {
+          if (n.nodeType === 1 && n.classList && n.classList.contains("message")) {
+            makeCollapsible(n, n.textContent);
+          }
+        });
+      });
+    }).observe(box, { childList: true });
+  }
+})();

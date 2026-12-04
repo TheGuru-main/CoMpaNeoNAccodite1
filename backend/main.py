@@ -466,13 +466,25 @@ def get_context_from_memory(query: str) -> str:
             from grid_crawler import crawl_query
         except ImportError:
             from memory.grid_crawler import crawl_query
+        # ACCD-A3-INSTANCE-RAG: crawl tenant instance only (not platform seed grid)
+        grid = None
         try:
-            from integration import get_shared_grid
-            grid = get_shared_grid()
-        except Exception:
-            grid = memory
+            from memory.instance_grid import load_instance_grid, resolve_instance_owner, crawl_instance_context
+            owner = resolve_instance_owner(
+                phone=str(os.environ.get("ACCD_RAG_PHONE") or ""),
+                org_phone=str(os.environ.get("ACCD_RAG_ORG_PHONE") or ""),
+                room_kind=str(os.environ.get("ACCD_RAG_ROOM_KIND") or ""),
+            )
+            # prefer explicit context string if crawl helper works
+            _ctx = crawl_instance_context(q, owner, lang="en", limit=32)
+            if _ctx:
+                return _ctx
+            grid = load_instance_grid(owner, create_if_missing=True)
+        except Exception as _ig:
+            print("[memory] instance RAG:", type(_ig).__name__, _ig)
+            grid = None
         if grid is None:
-            grid = memory
+            grid = memory  # process grid may be instance-bound at request; not platform write
         raw = crawl_query(grid, q, lang="en", limit=32)
         candidates = []
         if isinstance(raw, dict):

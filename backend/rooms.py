@@ -466,7 +466,7 @@ async def list_messages(
                 "user_id": str(m.user_id),
                 "full_name": author.full_name if author else None,
                 "avatar_url": getattr(author, "avatar_url", None) if author else None,
-                "role": m.role,
+                "role": ("ai" if (getattr(m, "role", None) or "") in ("ai", "assistant") else (m.role or "user")),
                 "content": m.content,
                 "attachment": (
                     {"id": str(m.attachment_id),
@@ -493,6 +493,14 @@ async def list_messages(
 
 @router.post("/{room_id}/messages/ai")
 async def post_ai_message(room_id: str, request: Request, body: dict = None):
+    # ACCD-A3-AI-PERSIST-ORM: always Message ORM role=ai (same as stream path)
+    if False:  # kept for signature; real work below or via route rebind
+        pass
+    try:
+        return await _accd_post_ai_message_fixed(room_id, request, body)
+    except NameError:
+        pass
+    # fall through to legacy only if fixed missing
     """
     Persist streamed AI reply so history survives leave/re-enter.
     Does not run inference. Client already streamed tokens.

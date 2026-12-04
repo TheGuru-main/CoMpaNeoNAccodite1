@@ -1268,7 +1268,7 @@ def uid_sequence_with_code(
 
     Interleaves:
       - letter/digit identity from uid_sequence on spans
-      - code symbol markers as negative registry columns (-(col+1))
+      - code symbols as POSITIVE face seats (symbol_base+col)
     Never drops registered symbols or digit markers.
     """
     raw = str(token or "")
@@ -1294,7 +1294,11 @@ def uid_sequence_with_code(
             if col is None and tok in CODE_SYMBOL_TO_COLUMN:
                 col = CODE_SYMBOL_TO_COLUMN[tok]
             if col is not None:
-                sequence.append(-(int(col) + 1))  # marker id; never strip
+                # ACCD-EMBED-POSITIVE-SYMBOLS: face seat, never negative tensor id
+                try:
+                    sequence.append(int(ACCD_FACE["symbol_base"]) + int(col))
+                except Exception:
+                    sequence.append(abs(int(col)) + 1)
             continue
         if typ in ("number",) or (tok and tok.isdigit()):
             sequence.extend(uid_sequence(tok, lang))
@@ -1313,7 +1317,7 @@ def identity_stream(token: str, lang: str = "en") -> list:
 
     letter  -> 0-based alphabet index
     digit   -> atomic marker "000".."009" (never split to 3 ints)
-    symbol  -> code registry uid "-{col}" via match_code_symbol
+    symbol  -> positive face id (symbol_base+col) via match_code_symbol
                (# is a symbol here, NOT a line-comment eater)
 
     KEYWORDS/BUILTINS statics: applied on letter-runs after scan.
@@ -1457,7 +1461,7 @@ def uid_chain(token: str, lang: str = "en") -> list:
     Units (in order, nothing omitted for calculation):
       letter  -> int index (0-based alphabet)
       digit   -> str marker "000".."009"
-      symbol  -> str registry uid "-{col}"
+      symbol  -> int positive face seat (symbol_base+col)
       unregistered kept as ("unreg", token) only if needed for audit —
                  M5.4: unregistered -> u{ord} on chain; S includes unit_S_value
 
@@ -1472,7 +1476,7 @@ def uid_chain(token: str, lang: str = "en") -> list:
         elif k == "digit" and x.get("marker"):
             out.append(str(x["marker"]))
         elif k == "symbol" and x.get("uid") is not None:
-            out.append(str(x["uid"]))  # "-147"
+            out.append(x["uid"] if isinstance(x.get("uid"), int) else str(x.get("uid")))  # positive face preferred
         elif k == "unregistered":
             ch = str(x.get("token") or "")
             if not ch or ch.isspace():
@@ -1515,7 +1519,7 @@ def chain_S(chain) -> int:
 
 
 def serialize_uid_chain(chain) -> str:
-    """Underscore-separated full chain: 9_0_12_-147_001_002"""
+    """Underscore-separated full chain: letters + digit markers + positive symbol seats"""
     return "_".join(str(x) for x in (chain or []))
 
 
@@ -3023,4 +3027,90 @@ print(
     "[ACCD-HASH-BPE] max_digits=%s overflow=%s shift=%s unk_bpe=%s"
     % (ACCD_MAX_SEAT_DIGITS, ACCD_OUT_OVERFLOW, ACCD_OUT_SHIFT, ACCD_OUT_UNK_BPE)
 )
+
+
+_accd_identity_stream_orig = identity_stream
+
+
+# ACCD-EMBED-POSITIVE-SYMBOLS-FORCE
+def _accd_sym_to_positive(uid, sym=None, col=None):
+    """Registry -N or col -> ACCD_FACE positive seat. Never return negative."""
+    try:
+        if sym:
+            u = face_symbol_uid(sym)
+            if u is not None:
+                return int(u)
+    except Exception:
+        pass
+    base = int(ACCD_FACE.get("symbol_base") or 0)
+    if col is not None:
+        try:
+            return base + int(col)
+        except Exception:
+            pass
+    if uid is None:
+        return None
+    if isinstance(uid, int):
+        if uid >= 0:
+            return int(uid)
+        return base + abs(int(uid)) - (1 if abs(int(uid)) > 0 else 0)
+    s = str(uid).strip()
+    if s.startswith("-") and s[1:].isdigit():
+        # "-136" was -(col+1) or "-{col}" — prefer col magnitude as column
+        mag = int(s[1:])
+        # if identity was -(col+1), col = mag-1; if "-{col}", col = mag
+        for col_try in (mag, mag - 1):
+            if col_try < 0:
+                continue
+            try:
+                return base + int(col_try)
+            except Exception:
+                continue
+        return base + mag
+    if s.isdigit():
+        return int(s)
+    return None
+
+def uid_chain(token: str, lang: str = "en"):
+    stream = identity_stream(token, lang)
+    out = []
+    for x in stream:
+        if not isinstance(x, dict):
+            continue
+        k = x.get("kind")
+        if k == "letter" and x.get("index") is not None:
+            out.append(int(x["index"]))
+        elif k == "digit" and x.get("marker"):
+            out.append(str(x["marker"]))
+        elif k == "symbol":
+            pos = _accd_sym_to_positive(x.get("uid"), x.get("token"), x.get("col"))
+            if pos is not None:
+                out.append(int(pos))
+        elif k == "unregistered":
+            ch = str(x.get("token") or "")
+            if ch and not ch.isspace():
+                out.append("u" + str(ord(ch[0])))
+    return out
+
+def identity_stream(token: str, lang: str = "en"):
+    # call underlying implementation if we saved it
+    fn = globals().get("_accd_identity_stream_orig")
+    if fn is None:
+        # fall back: rebuild minimal from face code path
+        from tokenizer import identity_stream as _missing  # noqa — should not happen
+        stream = []
+    else:
+        stream = fn(token, lang)
+    out = []
+    for x in stream:
+        if isinstance(x, dict) and x.get("kind") == "symbol":
+            x = dict(x)
+            pos = _accd_sym_to_positive(x.get("uid"), x.get("token"), x.get("col"))
+            if pos is not None:
+                x["uid"] = int(pos)
+                x["face_positive"] = True
+        out.append(x)
+    return out
+
+print("[ACCD-EMBED-POSITIVE-SYMBOLS-FORCE] uid_chain/identity symbols -> face positive")
 

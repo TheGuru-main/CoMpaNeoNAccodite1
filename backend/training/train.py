@@ -1516,7 +1516,7 @@ def _accd_persist_after_train(grid, vocab=None):
 # Content board from 0: lang → code symbols → numbers → chains (units > 2).
 # Identity stream e.g. home: 0003, 7, 14, 12, 4, 0004
 # Tensor rows: specials 0..4 (markers); content seat s → 5+s (model only).
-# Code symbols: negative marker identity; positive content seat. No v2.
+# Code symbols: POSITIVE face seats (symbol_base+col). No negative tensor ids.
 
 _ACCD_OPEN = {
     "scheme": "open_chain_v1",
@@ -1617,7 +1617,7 @@ def _accd_seed_singular_units():
                 ident, pref = f"{lang}:{i}:{ch}", None
             _accd_seat_unit(ident, kind="lang", surface=ch, id_index=int(i), preferred=pref)
 
-    # 2) code symbols — negative identity, content seat after langs
+    # 2) code symbols — positive face seats after langs/digits
     markers = []
     if T is not None:
         for name in ("CODE_SYMBOL_MARKERS", "SYMBOL_MARKERS", "NEGATIVE_MARKERS", "SYMBOL_UIDS"):
@@ -1876,7 +1876,7 @@ def encode_records(records, vocab, embed_rows: int = None):
                     )
                     uids.append(unit_ident)
                     ids.append(_accd_content_tensor(seat))
-                    # identity: keep negative marker for code, dig for numbers
+                    # identity: positive face seat for code; digit markers for numbers
                     if str(unit_ident).startswith("sym:"):
                         try:
                             ident_row.append(int(str(unit_ident).split(":", 1)[1]))

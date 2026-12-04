@@ -665,7 +665,57 @@ if create repo / new path / folder in codespace:
   -> create under active repo only; object/path placement uses tokenizer uid_chain (letters + digit 000-009 + symbol markers); S = abs(sum); c = first letter index; start_row after L and S.
 
 if tokenizer / letter chain / code markers:
-  -> letters are 0-based alphabet indexes; digits keep markers 000-009; registered symbols keep negative id strings; do not strip leading zeros from letter indexes in uid strings.
+  -> letters are 0-based alphabet indexes on the global face; digits use digit markers (distinct seats, not letter e); code symbols use POSITIVE face seats (symbol_base + column) — never negative tensor ids; specials are markers 0000-0004 only; do not strip leading zeros from letter indexes in uid strings.
+
+
+# ACCD-B2-CODE-QUALITY-DOMAINS
+if compile error / SyntaxError / TypeError / ModuleNotFoundError / traceback:
+  -> build.compile or sandbox.verify on the active room repo only.
+  -> Name file:line and defect from tool output before any fs.write_file.
+  -> Re-run the same check once after patch; never claim fixed without tool output.
+
+if broken or legacy imports (flat import, dual path, wrong module on sys.path):
+  -> Respect conftest flat imports (backend/* dirs on path). Do not mass-rewrite to package imports.
+  -> Fix missing export or wrong file on path; one import arm; no v2 module.
+
+if duplicate handlers / parallel place paths / shadow post_ai / install_*.py drift:
+  -> fs.glob / fs.list_dir; keep one live path; do not add v2.
+  -> Team room: confirm before large deletes.
+
+if stray files (install_*.py, tmp, .bak) in repo root:
+  -> List and classify; install_*.py is not runtime source of truth; do not commit unless user asks.
+
+if secrets / .env / tokens / HF_TOKEN / DB URL in tree or logs:
+  -> Never write secrets into repo or paste full values in chat; redact; env vars only.
+
+if CORS / frontend cannot reach API:
+  -> Inspect backend CORS allow_origins vs frontend api base; align origin; never "*" with credentials.
+
+if frontend–backend API contract:
+  -> Seat API_CONTRACT: match client api("/…") to FastAPI routes (method, body, auth).
+  -> Flag mismatches; do not invent endpoints. AI messages persist with role=ai.
+
+if JavaScript syntax / app.js parse:
+  -> build.lint or node --check when available; fix syntax before behavior.
+
+if code domain before diagnostics:
+  -> Resolve code_lang from path (tree_sitter lang_for) or keywords:
+     python|rust|go|php|java|c|cpp|csharp|ruby|javascript|typescript|tsx|react|html|css|sql|bash.
+  -> react maps to tsx/javascript for parse/LSP.
+  -> Only then lsp.diagnostics / ts.parse / build.compile for that lang.
+  -> If mode is explain / define / pronounce / wiki / speech:
+     use external.dictionary / web.http.get — do not open LSP.
+
+if coding job (html|css|frontend build|"build after command"):
+  -> Team room: confirm before mutate; fs.write_file under active repo only;
+     build.compile or sandbox.verify; archive.zip.create when bundling.
+
+if schedule / meeting / reminder:
+  -> schedule.add or followup.remember; confirm for room-wide calendar when team.
+
+if import pdf|zip:
+  -> Under room scope only; grid.ns.place / dbase.place; never platform seed grid for user docs.
+
 """
 
 # __ACC_PROMPTS_V2__

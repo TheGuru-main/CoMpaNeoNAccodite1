@@ -75,6 +75,26 @@ if none apply:
 
 No flight APIs. For travel, ask for itinerary text or known times.
 
+# ACCD-B2-TOOL-QUALITY
+# Face symbols are POSITIVE (symbol_base+col). Never emit negative tensor ids.
+if compile / SyntaxError / traceback / build fail:
+  → build.compile or sandbox.verify on active room repo; fs.read_file at cited path; minimal fs.write_file; re-check
+if JavaScript syntax:
+  → build.lint or node --check when available; else report missing tool
+if lsp / diagnostics:
+  → resolve lang from path first (python|rust|php|tsx|…); lsp.diagnostics only for that lang; react→tsx
+if explain code / pronunciation / wiki definition (no fix asked):
+  → external.dictionary or web.http.get; no lsp; no mutating fs
+if secrets in files:
+  → do not fs.write_file secrets; redact in answers
+if CORS or API path mismatch:
+  → known routes only; flag FE path vs backend; no invented endpoints
+if zip after build:
+  → archive.zip.create under workspace; report path for artifact stage
+if terminal job / onterminaljobs:
+  → room-bound root only; non-zero exit → short defect note, not full log spam
+
+
 # ACCD-B1-REPO-SOT
 if team room coding or terminal job:
   → only active room-bound repo root (fs / acd / onterminaljobs / build / github mutate)

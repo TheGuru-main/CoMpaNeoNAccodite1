@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Accodite HITL local preview</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    body { margin: 0; background: #0b1220; color: #e8fff6; font-family: system-ui, sans-serif; }
+    header { padding: 0.75rem 1rem; border-bottom: 1px solid #1e293b; }
+    header h1 { margin: 0; font-size: 1rem; color: #00ffaa; }
+    #toolbar { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.75rem; }
+    #toolbar button {
+      border-radius: 8px; padding: 0.45rem 0.7rem; cursor: pointer;
+      border: 1px solid rgba(0,255,170,0.4); background: #0b1220; color: #e8fff6;
+    }
+    #chatBox { padding: 0.75rem; max-width: 720px; margin: 0 auto; min-height: 50vh; }
+    .accd-stream-ul { list-style: disc; margin-left: 1.1rem; }
+    .accd-stream-ol { list-style: decimal; margin-left: 1.1rem; }
+    .accd-stream-p { margin: 0.25rem 0; line-height: 1.45; }
+    .accd-hitl-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .accd-hitl-table th, .accd-hitl-table td {
+      border: 1px solid rgba(148,163,184,0.35); padding: 0.3rem 0.45rem; text-align: left;
+    }
+  </style>
+</head>
+<body>
+  <header><h1>HITL local preview (no server AI)</h1></header>
+  <div id="toolbar">
+    <button type="button" id="btnImg">Image card</button>
+    <button type="button" id="btnTable">Table card</button>
+    <button type="button" id="btnSched">Schedule card</button>
+    <button type="button" id="btnAssign">Assignment card</button>
+    <button type="button" id="btnStream">Stream HTML sample</button>
+    <button type="button" id="btnClear">Clear</button>
+  </div>
+  <div id="chatBox" class="chat-box"></div>
+
+  <script src="js/app.js"></script>
+  <script>
+(function () {
+  function deDash(s) {
+    return String(s || "").replace(/\u2014/g, " - ").replace(/\u2013/g, "-").replace(/\u2015/g, " - ");
+  }
+  function esc(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  // Minimal HITL if full app.js failed to expose helpers
+  if (typeof window.accdRenderHitlCard !== "function") {
+    window.accdRenderHitlCard = function (opts) {
+      opts = opts || {};
+      var card = document.createElement("div");
+      card.className = "hitl-card message ai";
+      var steps = (opts.steps || []).map(function (s, i) {
+        var id = esc(s.id || ("s" + i));
+        var lab = esc(s.label || s.id || ("Step " + (i + 1)));
+        return '<li><label><input type="checkbox" data-hitl-step="' + id + '" checked/> ' + lab + "</label></li>";
+      }).join("");
+      card.innerHTML =
+        "<h4>" + esc(deDash(opts.title || "Confirm")) + "</h4>" +
+        '<ul class="hitl-steps">' + steps + "</ul>" +
+        '<div class="hitl-artifact-host" data-hitl-artifacts></div>' +
+        '<div class="hitl-actions">' +
+        '<button type="button" class="hitl-approve">Approve and Run</button>' +
+        '<button type="button" class="hitl-deny">Deny</button></div>';
+      card.querySelector(".hitl-approve").onclick = function () {
+        card.classList.add("hitl-done");
+        alert("Approved (local only)");
+      };
+      card.querySelector(".hitl-deny").onclick = function () {
+        card.classList.add("hitl-done");
+        alert("Denied (local only)");
+      };
+      return card;
+    };
+  }
+  if (typeof window.accdFormatStreamHtml !== "function") {
+    window.accdFormatStreamHtml = function (raw) {
+      raw = deDash(raw || "");
+      var lines = raw.split(/\r?\n/);
+      var html = [], inUl = false, inOl = false;
+      function closeL() {
+        if (inUl) { html.push("</ul>"); inUl = false; }
+        if (inOl) { html.push("</ol>"); inOl = false; }
+      }
+      lines.forEach(function (line) {
+        var mNum = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
+        var mBull = line.match(/^\s*([•\-\*\u2022])\s+(.*)$/);
+        if (mNum) {
+          if (inUl) { html.push("</ul>"); inUl = false; }
+          if (!inOl) { html.push('<ol class="accd-stream-ol">'); inOl = true; }
+          html.push("<li>" + esc(mNum[2]) + "</li>");
+          return;
+        }
+        if (mBull) {
+          if (inOl) { html.push("</ol>"); inOl = false; }
+          if (!inUl) { html.push('<ul class="accd-stream-ul">'); inUl = true; }
+          html.push("<li>" + esc(mBull[2]) + "</li>");
+          return;
+        }
+        closeL();
+        if (!String(line).trim()) html.push('<div class="accd-stream-gap"></div>');
+        else html.push('<p class="accd-stream-p">' + esc(line) + "</p>");
+      });
+      closeL();
+      return html.join("");
+    };
+  }
+  function host() { return document.getElementById("chatBox"); }
+  function rich(kind, extra) {
+    var steps = [
+      { id: "a", label: "Review content" },
+      { id: "b", label: "Apply in room" },
+    ];
+    var card = window.accdRenderHitlCard({
+      title: "Confirm " + kind,
+      steps: steps,
+    });
+    var art = card.querySelector("[data-hitl-artifacts]") || card;
+    if (kind === "image") {
+      var img = document.createElement("img");
+      img.className = "artifact-image";
+      img.alt = "sample";
+      img.style.maxWidth = "100%";
+      img.style.maxHeight = "240px";
+      img.src = "data:image/svg+xml," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180">' +
+        '<rect fill="#122" width="100%" height="100%"/>' +
+        '<text x="50%" y="50%" fill="#0fa" text-anchor="middle" font-size="16">HITL image</text></svg>'
+      );
+      art.appendChild(img);
+    }
+    if (kind === "table") {
+      var table = document.createElement("table");
+      table.className = "accd-hitl-table";
+      [["Name", "Role"], ["Ada", "Lead"], ["Tunde", "Dev"]].forEach(function (row, ri) {
+        var tr = document.createElement("tr");
+        row.forEach(function (cell) {
+          var td = document.createElement(ri === 0 ? "th" : "td");
+          td.textContent = cell;
+          tr.appendChild(td);
+        });
+        table.appendChild(tr);
+      });
+      art.appendChild(table);
+    }
+    if (kind === "schedule") {
+      var d = document.createElement("div");
+      d.className = "accd-hitl-schedule";
+      d.innerHTML = "<strong>When:</strong> Thursday 16:00<br><strong>What:</strong> Ship landing page";
+      art.appendChild(d);
+    }
+    if (kind === "assignment") {
+      var d2 = document.createElement("div");
+      d2.className = "accd-hitl-assign";
+      d2.innerHTML = "<strong>Task:</strong> Own CSS polish<br><strong>Assignee:</strong> worker-2";
+      art.appendChild(d2);
+    }
+    host().appendChild(card);
+  }
+  document.getElementById("btnImg").onclick = function () { rich("image"); };
+  document.getElementById("btnTable").onclick = function () { rich("table"); };
+  document.getElementById("btnSched").onclick = function () { rich("schedule"); };
+  document.getElementById("btnAssign").onclick = function () { rich("assignment"); };
+  document.getElementById("btnStream").onclick = function () {
+    var box = document.createElement("div");
+    box.className = "message ai";
+    box.innerHTML = window.accdFormatStreamHtml(
+      "Plan\n1. Scaffold HTML\n2. Add CSS\n3. Verify build\n\nNotes\n- Keep buttons large\n- Input stays bottom\n- No em dash in copy"
+    );
+    host().appendChild(box);
+  };
+  document.getElementById("btnClear").onclick = function () { host().innerHTML = ""; };
+  console.log("[HITL preview] ready", typeof window.accdRenderHitlCard);
+})();
+  </script>
+</body>
+</html>

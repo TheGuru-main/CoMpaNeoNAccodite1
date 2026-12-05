@@ -96,6 +96,18 @@ if terminal job / onterminaljobs:
 
 
 # ACCD-B1-REPO-SOT
+# ACCD-AST-FASTAPI-IFS
+if python AST scrape / list imports / handlers / routes in a file:
+  → code.ast_scrape (path= room-repo relative path)
+if AST inject import or add function stub (no exec):
+  → code.ast_inject mode=ensure_import|append_function; then build.compile or sandbox.verify
+if FastAPI dependency injection / Depends / get_db / get_current_user patterns:
+  → code.fastapi_di_scan; optionally code.ast_scrape; explain DI, do not invent frameworks
+if scrape symbols then edit:
+  → code.ast_scrape first; code.ast_inject only with HITL Approve on mutating path
+if oncall / job for AST or DI fix:
+  → project.trace job=ast_di; tools above; room-bound path only; no cross-tenant files
+
 if team room coding or terminal job:
   → only active room-bound repo root (fs / acd / onterminaljobs / build / github mutate)
   → inspect list_dir first; never another tenant path

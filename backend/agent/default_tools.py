@@ -1163,4 +1163,235 @@ def build_registry(
         return {"ok": True, "parsed": {"format": parsed.get("format"), "cell_count": len(parsed.get("cells") or {}), "sheet_names": parsed.get("sheet_names")}, "place": place}
 
 
+    
+
+    # ACCD-AST-FASTAPI-TOOLS
+    @reg.tool(
+        name="code.ast_scrape",
+        category="code",
+        description="Python AST scrape: imports, classes, functions, FastAPI routes, Depends injections.",
+        mutating=False,
+    )
+    def code_ast_scrape(path: str = "", source: str = "", max_nodes: int = 400):
+        import ast
+        from pathlib import Path as _P
+        src = source or ""
+        if path and not src:
+            fp = _P(path)
+            if not fp.is_file():
+                return {"ok": False, "error": f"not a file: {path}"}
+            src = fp.read_text(encoding="utf-8", errors="replace")
+        if not src.strip():
+            return {"ok": False, "error": "empty source"}
+        try:
+            tree = ast.parse(src)
+        except SyntaxError as e:
+            return {"ok": False, "error": f"SyntaxError: {e}", "lineno": e.lineno}
+        imports, functions, classes, routes, depends = [], [], [], [], []
+        for i, node in enumerate(ast.walk(tree)):
+            if i > int(max_nodes):
+                break
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                if isinstance(node, ast.Import):
+                    for a in node.names:
+                        imports.append({"kind": "import", "name": a.name, "as": a.asname})
+                else:
+                    mod = node.module or ""
+                    for a in node.names:
+                        imports.append({
+                            "kind": "from",
+                            "module": mod,
+                            "name": a.name,
+                            "as": a.asname,
+                            "level": getattr(node, "level", 0),
+                        })
+            elif isinstance(node, ast.FunctionDef) or isinstance(node, ast.AsyncFunctionDef):
+                args = [a.arg for a in node.args.args]
+                decos = []
+                for d in node.decorator_list:
+                    try:
+                        decos.append(ast.unparse(d) if hasattr(ast, "unparse") else type(d).__name__)
+                    except Exception:
+                        decos.append(type(d).__name__)
+                entry = {
+                    "name": node.name,
+                    "args": args,
+                    "lineno": node.lineno,
+                    "async": isinstance(node, ast.AsyncFunctionDef),
+                    "decorators": decos,
+                }
+                functions.append(entry)
+                # FastAPI route-ish decorators
+                for d in decos:
+                    ds = str(d)
+                    if any(x in ds for x in (".get(", ".post(", ".put(", ".patch(", ".delete(", "APIRouter")):
+                        routes.append({"handler": node.name, "decorator": ds, "lineno": node.lineno})
+                # Depends in defaults
+                for default in list(node.args.defaults) + list(getattr(node.args, "kw_defaults", []) or []):
+                    if default is None:
+                        continue
+                    try:
+                        u = ast.unparse(default) if hasattr(ast, "unparse") else ""
+                    except Exception:
+                        u = ""
+                    if "Depends" in u:
+                        depends.append({"handler": node.name, "expr": u, "lineno": node.lineno})
+            elif isinstance(node, ast.ClassDef):
+                classes.append({"name": node.name, "lineno": node.lineno, "bases": [
+                    (ast.unparse(b) if hasattr(ast, "unparse") else getattr(b, "id", type(b).__name__))
+                    for b in node.bases
+                ]})
+        return {
+            "ok": True,
+            "path": path or None,
+            "imports": imports[:200],
+            "functions": functions[:200],
+            "classes": classes[:100],
+            "fastapi_routes": routes[:100],
+            "depends": depends[:100],
+        }
+
+    @reg.tool(
+        name="code.ast_inject",
+        category="code",
+        description="Safe AST patch: insert import or function stub into a Python file (no exec).",
+        mutating=True,
+    )
+    def code_ast_inject(
+        path: str,
+        mode: str = "append_function",
+        name: str = "new_helper",
+        body: str = "    pass\n",
+        import_stmt: str = "",
+        after_import: bool = True,
+    ):
+        """
+        mode:
+          - ensure_import: add import_stmt if missing
+          - append_function: append def name(...): body if name missing
+          - ensure_depends_param: report-only unless simple pattern (returns plan)
+        Never executes user code. Writes source only.
+        """
+        import ast
+        from pathlib import Path as _P
+        fp = _P(path)
+        if not fp.is_file():
+            return {"ok": False, "error": f"not a file: {path}"}
+        src = fp.read_text(encoding="utf-8", errors="replace")
+        try:
+            tree = ast.parse(src)
+        except SyntaxError as e:
+            return {"ok": False, "error": f"SyntaxError: {e}", "lineno": e.lineno}
+        mode = (mode or "").strip().lower()
+        if mode == "ensure_import":
+            stmt = (import_stmt or "").strip()
+            if not stmt:
+                return {"ok": False, "error": "import_stmt required"}
+            if stmt in src:
+                return {"ok": True, "changed": False, "reason": "already present"}
+            # insert after last import
+            lines = src.splitlines(keepends=True)
+            last_imp = 0
+            for i, line in enumerate(lines):
+                s = line.lstrip()
+                if s.startswith("import ") or s.startswith("from "):
+                    last_imp = i + 1
+            if not stmt.endswith("\n"):
+                stmt = stmt + "\n"
+            lines.insert(last_imp if after_import else 0, stmt)
+            new_src = "".join(lines)
+            try:
+                ast.parse(new_src)
+            except SyntaxError as e:
+                return {"ok": False, "error": f"patch SyntaxError: {e}"}
+            fp.write_text(new_src, encoding="utf-8")
+            return {"ok": True, "changed": True, "path": str(fp), "mode": mode}
+
+        if mode == "append_function":
+            fn = (name or "new_helper").strip()
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == fn:
+                    return {"ok": True, "changed": False, "reason": f"function {fn} exists"}
+            block = body if body.startswith(" ") or body.startswith("\t") else ("    " + body)
+            if not block.endswith("\n"):
+                block = block + "\n"
+            chunk = f"\n\ndef {fn}():\n{block}"
+            new_src = src.rstrip() + chunk + "\n"
+            try:
+                ast.parse(new_src)
+            except SyntaxError as e:
+                return {"ok": False, "error": f"patch SyntaxError: {e}"}
+            fp.write_text(new_src, encoding="utf-8")
+            return {"ok": True, "changed": True, "path": str(fp), "mode": mode, "name": fn}
+
+        if mode == "ensure_depends_param":
+            # analysis only: list handlers missing Depends-style params
+            missing = []
+            for node in tree.body:
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                decos = []
+                for d in node.decorator_list:
+                    try:
+                        decos.append(ast.unparse(d) if hasattr(ast, "unparse") else "")
+                    except Exception:
+                        decos.append("")
+                is_route = any(
+                    any(x in str(d) for x in (".get(", ".post(", ".put(", ".delete("))
+                    for d in decos
+                )
+                if not is_route:
+                    continue
+                args = [a.arg for a in node.args.args if a.arg not in ("self", "cls")]
+                missing.append({
+                    "handler": node.name,
+                    "lineno": node.lineno,
+                    "args": args,
+                    "decorators": decos,
+                    "hint": "add param with Depends(...) in signature when injecting services",
+                })
+            return {"ok": True, "changed": False, "mode": mode, "route_handlers": missing}
+
+        return {"ok": False, "error": f"unknown mode: {mode}"}
+
+    @reg.tool(
+        name="code.fastapi_di_scan",
+        category="code",
+        description="Scan Python for FastAPI dependency injection patterns (Depends, security, yield deps).",
+        mutating=False,
+    )
+    def code_fastapi_di_scan(path: str = "", source: str = ""):
+        import ast
+        import re as _re
+        from pathlib import Path as _P
+        src = source or ""
+        if path and not src:
+            fp = _P(path)
+            if not fp.is_file():
+                return {"ok": False, "error": f"not a file: {path}"}
+            src = fp.read_text(encoding="utf-8", errors="replace")
+        patterns = {
+            "Depends": len(_re.findall(r"\bDepends\s*\(", src)),
+            "Annotated_Depends": len(_re.findall(r"Annotated\s*\[.*Depends", src)),
+            "Security": len(_re.findall(r"\bSecurity\s*\(", src)),
+            "yield_dependency": len(_re.findall(r"yield\s+", src)),
+            "APIRouter": len(_re.findall(r"\bAPIRouter\s*\(", src)),
+            "app_include_router": len(_re.findall(r"include_router\s*\(", src)),
+        }
+        scrape = code_ast_scrape(path=path, source=src)
+        return {
+            "ok": True,
+            "path": path or None,
+            "pattern_counts": patterns,
+            "depends_exprs": (scrape or {}).get("depends") if isinstance(scrape, dict) else [],
+            "routes": (scrape or {}).get("fastapi_routes") if isinstance(scrape, dict) else [],
+            "di_notes": [
+                "Prefer Depends(get_db) or Annotated[Session, Depends(get_db)]",
+                "Yield dependencies for setup/teardown (db session)",
+                "Inject get_current_user via Depends on protected routes",
+                "Do not hard-code globals for request-scoped services",
+            ],
+        }
+
+
     return reg

@@ -2762,6 +2762,8 @@ try:
             context = streamer.create_context(language="en")
             _final_acc = ""
             _persisted = False
+            _final_acc = ""  # ACCD-STREAM-R2-ACCUM
+            _token_n = 0
             async for event in streamer.generate(
                 prompt=prompt, context=context,
                 max_len=min(max(int(req.max_len), 1), 2048),
@@ -2791,6 +2793,32 @@ try:
                                     print("[ACCD-STREAM] persist in-loop:", type(_pe_in).__name__, _pe_in)
                 except Exception:
                     pass
+                
+                if isinstance(event, dict):
+                    evn = event.get("event")
+                    if evn == "token":
+                        piece = str(event.get("text") or "")
+                        if event.get("stream_text"):
+                            _final_acc = str(event.get("stream_text") or _final_acc)
+                        elif piece:
+                            if _final_acc and not _final_acc.endswith(" ") and not piece.startswith((" ", ".", ",")):
+                                _final_acc += " "
+                            _final_acc += piece
+                        _token_n += 1
+                        event = dict(event)
+                        event["stream_text"] = _final_acc
+                    elif evn in ("complete", "done"):
+                        if not (_final_acc or "").strip():
+                            try:
+                                _final_acc = (generate_from_prompt(prompt, min(int(getattr(req, "max_len", 128) or 128), 256), float(getattr(req, "temperature", 0.8) or 0.8)) or "").strip()
+                            except Exception as _gf:
+                                print("[ACCD-STREAM-R2]", type(_gf).__name__, _gf)
+                        if not (_final_acc or "").strip():
+                            _final_acc = "[Accodite] Prompt received; no model tokens this turn."
+                        event = dict(event)
+                        event["stream_text"] = _final_acc
+                        event["text"] = _final_acc
+                
                 yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
             if _final_acc.strip() and not _persisted:
                 try:

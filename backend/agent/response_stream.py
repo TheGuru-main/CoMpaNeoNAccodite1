@@ -1150,3 +1150,88 @@ def decode_token(token_id: int, reverse: Dict[int, str], vocab: Dict[str, int]):
     return reverse.get(token_id, reverse.get(int(token_id), None))
 
 print("[ACCD] open-chain encode_prompt / decode_token rebound")
+
+
+# ACCD-STREAM-R2-TEXT
+def encode_prompt(text, vocab, lang="en"):
+    try:
+        from tokenizer import tokenize, normalize_lang as _nl
+        lang = _nl(lang or "en")
+        tokens = tokenize(text, lang) or []
+    except Exception:
+        tokens = [{"normalized": w, "original": w, "stem": w} for w in str(text or "").split()]
+    def _id(*keys, default=1):
+        for k in keys:
+            if k in vocab:
+                try:
+                    return int(vocab[k])
+                except Exception:
+                    pass
+        return int(default)
+    try:
+        V = max(int(v) for v in vocab.values() if isinstance(v, (int, float))) + 1
+    except Exception:
+        V = max(len(vocab), 8)
+    def _clamp(i):
+        try:
+            i = int(i)
+        except Exception:
+            return _id("0001", "<unk>", default=1) % max(V, 1)
+        if i < 0:
+            i = abs(i) % max(V, 1)
+        if i >= V:
+            i = i % max(V, 1)
+        return i
+    start_id = _clamp(_id("0003", "<start>", "start", default=2))
+    end_id = _clamp(_id("0004", "<end>", "end", default=3))
+    unk_id = _clamp(_id("0001", "<unk>", "unk", default=1))
+    ids = [start_id]
+    for token in tokens:
+        if not isinstance(token, dict):
+            continue
+        word = str(token.get("stem") or token.get("normalized") or token.get("original") or "").strip()
+        if not word:
+            continue
+        row = None
+        for key in (word, word.lower()):
+            if key in vocab:
+                try:
+                    row = int(vocab[key])
+                    break
+                except Exception:
+                    pass
+        if row is None:
+            for ch in word.lower():
+                if ch in vocab:
+                    ids.append(_clamp(vocab[ch]))
+                else:
+                    ids.append(unk_id)
+            continue
+        ids.append(_clamp(row))
+    ids.append(end_id)
+    if len(ids) < 2:
+        ids = [start_id, end_id]
+    return ids
+
+def decode_token(token_id, reverse, vocab):
+    try:
+        token_id = int(token_id)
+    except Exception:
+        return None
+    start_id = int(vocab.get("0003", vocab.get("<start>", 2)))
+    end_id = int(vocab.get("0004", vocab.get("<end>", 3)))
+    pad_id = int(vocab.get("0000", vocab.get("<pad>", 0)))
+    if token_id in {pad_id, start_id, end_id}:
+        return None
+    text = reverse.get(token_id) or reverse.get(str(token_id))
+    if text is None:
+        return None
+    s = str(text)
+    if s.startswith("<") and s.endswith(">"):
+        return None
+    if s.startswith("uid:") or s.startswith("chain:"):
+        return None
+    return s
+
+print("[ACCD-STREAM-R2-TEXT] encode clamp + decode")
+

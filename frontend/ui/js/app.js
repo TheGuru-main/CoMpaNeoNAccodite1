@@ -6660,3 +6660,68 @@ window.accdPersistStreamAi = async function (text, serverPersist, options) {
     }).observe(box, { childList: true });
   }
 })();
+
+// ACCD-STREAM-R2-CLIENT
+(function () {
+  if (typeof window.streamGenerate === "function") {
+    console.log("[ACCD-STREAM-R2-CLIENT] streamGenerate present");
+    return;
+  }
+  window.streamGenerate = async function (prompt, onToken, onDone, onErr, opts) {
+    opts = opts || {};
+    var acc = "";
+    try {
+      var headers = { "Content-Type": "application/json" };
+      if (typeof authToken !== "undefined" && authToken) headers.Authorization = "Bearer " + authToken;
+      var res = await fetch((typeof API_BASE === "string" ? API_BASE : "") + "/generate/stream", {
+        method: "POST",
+        headers: headers,
+        body: JSON.stringify({
+          prompt: String(prompt || ""),
+          max_len: 256,
+          temperature: 0.8,
+          workspace_id: opts.workspace_id || opts.room_id || null,
+          room_id: opts.room_id || null,
+          org_id: opts.org_id || null,
+          ref_message_id: opts.ref_message_id || null
+        })
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      var reader = res.body.getReader();
+      var dec = new TextDecoder();
+      var buf = "";
+      while (true) {
+        var ch = await reader.read();
+        if (ch.done) break;
+        buf += dec.decode(ch.value, { stream: true });
+        var parts = buf.split("\n\n");
+        buf = parts.pop() || "";
+        for (var i = 0; i < parts.length; i++) {
+          var line = parts[i].trim();
+          if (line.indexOf("data:") !== 0) continue;
+          var ev;
+          try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+          if (ev.event === "token") {
+            if (ev.stream_text) acc = String(ev.stream_text);
+            else if (ev.text) acc += String(ev.text);
+            if (typeof onToken === "function") onToken(ev);
+          } else if (ev.event === "status" && opts.onStatus) {
+            opts.onStatus(ev);
+          } else if (ev.event === "complete" || ev.event === "done") {
+            acc = String(ev.stream_text || ev.text || acc || "");
+            if (typeof onDone === "function") await onDone(acc);
+          } else if (ev.event === "error" && typeof onErr === "function") {
+            onErr(ev.error || "stream error");
+          }
+        }
+      }
+      if (!acc && typeof onDone === "function") await onDone(acc);
+    } catch (e) {
+      if (typeof onErr === "function") onErr(e);
+      else throw e;
+    }
+    return acc;
+  };
+  console.log("[ACCD-STREAM-R2-CLIENT] streamGenerate installed");
+})();
+

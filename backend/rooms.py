@@ -1716,3 +1716,10 @@ async def post_ai_message(room_id: str, request: Request, body: dict = None):
         db.close()
 
 print("[ACCD] post_ai_message + send resolve public room_id")
+
+# ACCD-PERSIST-AUTHORITY
+# Single write: Message(workspace_id=room, role="ai", content=...).
+# Stream server: agent.stream_persist.persist_stream_ai_reply
+# Client fallback: POST /rooms/{id}/messages/ai -> same ORM shape
+# Do not add parallel insert helpers.
+

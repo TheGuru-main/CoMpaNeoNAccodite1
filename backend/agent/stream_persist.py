@@ -1,4 +1,10 @@
 """
+# ACCD-PERSIST-AUTHORITY
+# Single write: Message(workspace_id=room, role="ai", content=...).
+# Stream server: agent.stream_persist.persist_stream_ai_reply
+# Client fallback: POST /rooms/{id}/messages/ai -> same ORM shape
+# Do not add parallel insert helpers.
+
 Persist streamed AI replies after /generate/stream completes.
 DB Message(role=ai) + B2/local snapshot under owner phone + workspace.
 """

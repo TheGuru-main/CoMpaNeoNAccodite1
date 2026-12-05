@@ -113,6 +113,7 @@ ENGLISH_COLUMNS = 26
 
 # ACCD-GSP-PLACE-C-FACE: place/crawl C = face width; ENGLISH_COLUMNS stays keymap only
 def _place_C() -> int:
+    # ACCD-C-FACE-1331-CONSISTENT: place C = face width, not ENGLISH_COLUMNS
     try:
         from memory.memory_grid import GRID_COLS
         return int(GRID_COLS)
@@ -125,7 +126,14 @@ def _place_C() -> int:
                 from gsp_chain import N_COLS
                 return int(N_COLS)
             except Exception:
-                return int(ENGLISH_COLUMNS)
+                try:
+                    from tokenizer.tokenizer import ACCD_FACE
+                    n = int(ACCD_FACE.get("next_id") or 0)
+                    if n > 0:
+                        return n
+                except Exception:
+                    pass
+                return 1331
 
 
 # Existing keyboard grid.

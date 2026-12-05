@@ -2659,7 +2659,8 @@ def _accd_build_global_face():
     return face
 
 ACCD_FACE = _accd_build_global_face()
-WORD_GRID_COLUMNS = int(ACCD_FACE.get('next_id') or WORD_GRID_COLUMNS)
+ACCD_FACE["C"] = int(ACCD_FACE.get("next_id") or 1331)  # ACCD-C-FACE-1331-CONSISTENT
+WORD_GRID_COLUMNS = int(ACCD_FACE["C"])
 WORD_GRID_ROWS = 26
 WORD_GRID_R = 26
 
@@ -3034,7 +3035,9 @@ _accd_identity_stream_orig = identity_stream
 
 # ACCD-EMBED-POSITIVE-SYMBOLS-FORCE
 def _accd_sym_to_positive(uid, sym=None, col=None):
-    """Registry -N or col -> ACCD_FACE positive seat. Never return negative."""
+    """Registry column + face symbol_base = uniform marker. Never negative."""
+    # ACCD-REGISTRY-FACE-ALIGN: face seat from registry col
+    base = int(ACCD_FACE.get("symbol_base") or 0)
     try:
         if sym:
             u = face_symbol_uid(sym)
@@ -3042,7 +3045,6 @@ def _accd_sym_to_positive(uid, sym=None, col=None):
                 return int(u)
     except Exception:
         pass
-    base = int(ACCD_FACE.get("symbol_base") or 0)
     if col is not None:
         try:
             return base + int(col)

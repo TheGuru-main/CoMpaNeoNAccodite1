@@ -33,7 +33,7 @@ keyboard.py / placement
         │
         ▼
 MemoryGrid
-46 Columns × 64 Rows
+C (face next_id ≈1331) × 64 Rows
         │
         ├── documents
         ├── tokens
@@ -99,7 +99,7 @@ The crawlers are the rooters.
 
 The canonical operational memory grid is:
 
-    46 columns
+    face C columns
     64 rows
 """
 
@@ -215,7 +215,7 @@ def _accd_grid_cols() -> int:
         from gsp_chain import N_COLS
         return int(N_COLS)
     except Exception:
-        return 46
+        return 1331  # ACCD-C-FACE-1331-CONSISTENT
 
 GRID_COLS = _accd_grid_cols()
 
@@ -387,7 +387,7 @@ class MemoryGrid:
         # col:
         #
         #   tokenizer c / word column
-        #   normalized into 0..45
+        #   normalized into 0..C-1 (face)
         # --------------------------------------------------------------------
 
         self.word_index: Dict[
@@ -712,7 +712,7 @@ class MemoryGrid:
                 ↓
             keyboard canonical GSP entry
                 ↓
-            MemoryGrid 46 × 64
+            MemoryGrid face-C × 64
                 ↓
             document + token indexes
         """
@@ -1010,7 +1010,7 @@ class MemoryGrid:
             "c":
                 tokenizer_c,
 
-            # Operational 46-column phase.
+            # Operational face-C column phase.
             "language_phase":
                 language_phase,
 
@@ -1203,7 +1203,7 @@ class MemoryGrid:
     ]:
         """
         Retrieve candidates from the tokenizer Word Grid route,
-        mapped into MemoryGrid's 46 × 64 operational space.
+        mapped into MemoryGrid's face-C × 64 operational space.
         """
 
         row = (

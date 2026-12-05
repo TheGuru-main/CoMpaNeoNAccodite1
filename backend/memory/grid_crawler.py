@@ -323,7 +323,7 @@ class GridCrawler:
             getattr(
                 self.memory,
                 "cols",
-                26,
+                1331,  # ACCD-C-FACE-1331-CONSISTENT
             )
         )
 

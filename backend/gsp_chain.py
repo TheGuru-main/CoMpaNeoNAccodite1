@@ -7,7 +7,7 @@ Source of truth: backend.tokenizer.tokenizer
   - uid_sequence(token, lang) → list[int]  (0-based; A/a → 0 kept)
   - serialize_uid(seq) → string (leading 0 preserved as character)
 
-Placement grid: 54 columns (0..53) × 64 rows (1..64).
+Placement grid: C = face next_id (≈1331) × 64 rows (1..64).
 Placement identity/L/S/c = tokenizer + this module only.
 keyboard.py is for input layouts / language faces; not content place math.
 
@@ -15,7 +15,7 @@ Column mapping (lang-aware):
   detect language of the name (langdetect + script heuristics)
   first_letter_index = alphabet_index(first_char, lang)  # position in that language alphabet
   alphabet_size A = len(ALPHABETS[lang])  (often 26..~50+)
-  start_col = first_letter_index % 54
+  start_col = first_letter_index % N_COLS  # face C
   so short Latin alphabets (~26) and longer ones (fr, ar, yo, …) all land in 0..53
   without forcing English a–z only.
 """
@@ -25,7 +25,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 R_ROWS = 64
 # ACCD-GRID-COLS-FROM-FACE: C from global face unit count (not 54/46/26)
-def _accd_grid_cols() -> int:
+# ACCD-C-FACE-1331-CONSISTENT
+# Place/crawl C = ACCD_FACE["next_id"] (live \~1331). Not 46/54/26/1131.
+def _accd_face_C(default: int = 1331) -> int:
     try:
         from tokenizer.tokenizer import ACCD_FACE
         n = int(ACCD_FACE.get("next_id") or 0)
@@ -40,7 +42,10 @@ def _accd_grid_cols() -> int:
             return n
     except Exception:
         pass
-    return 54  # legacy floor only if face missing
+    return int(default)
+
+def _accd_grid_cols() -> int:
+    return _accd_face_C(1331)
 
 N_COLS = _accd_grid_cols()
 

@@ -453,115 +453,15 @@ def chain_to_row(chain_id: int, embed_rows: int = EMBED_ROWS) -> int:
 
 
 
-def build_vocab(
-    records: List[Dict[str, Any]],
-    embed_rows: int = EMBED_ROWS,
-) -> Tuple[
-    Dict[str, int],
-    Dict[int, str],
-]:
-    """
-    Letter-chain vocabulary metadata.
 
-    vocab maps:
-      specials by name -> 0..3
-      normalized word  -> embed row (from chain id)
-      str(chain_id)    -> same row (debug / export)
-
-    reverse maps embed row -> representative normalized word.
-    Identity is always letter-chain, not corpus order.
-    """
-    vocab: Dict[str, int] = {
-        "<pad>": 0,
-        "<unk>": 1,
-        "<start>": 2,
-        "<end>": 3,
-    }
-    reverse: Dict[int, str] = {
-        0: "<pad>",
-        1: "<unk>",
-        2: "<start>",
-        3: "<end>",
-    }
-    chain_to_word: Dict[str, str] = {}
-
-    for record in records:
-        lang = record.get("lang") or "en"
-        tokens = record.get("tokens") or []
-        for token in tokens:
-            if not isinstance(token, dict):
-                continue
-            word = (
-                token.get("normalized")
-                or token.get("stem")
-                or token.get("original")
-                or ""
-            )
-            word = str(word).strip()
-            if not word:
-                continue
-            cid = letter_chain_id(word, lang)
-            if cid == 1 and len(word) > 0:
-                # still record surface for debugging
-                pass
-            row = chain_to_row(cid, embed_rows)
-            vocab[word] = row
-            vocab[str(cid)] = row
-            if row not in reverse or reverse[row] in (
-                "<pad>", "<unk>", "<start>", "<end>",
-            ):
-                reverse[row] = word
-            chain_to_word[str(cid)] = word
-
-    # stash for metadata writers (optional attribute on function)
-    build_vocab._last_chain_to_word = chain_to_word  # type: ignore
-    build_vocab._embed_rows = embed_rows  # type: ignore
-    return vocab, reverse
-
+# removed duplicate def build_vocab
 
 # ============================================================================
 # TOKEN ENCODING
 # ============================================================================
 
-def encode_records(
-    records: List[Dict[str, Any]],
-    vocab: Dict[str, int],
-    embed_rows: int = EMBED_ROWS,
-) -> List[List[int]]:
-    """
-    Encode via letter-chain ids -> embed rows (not sequential discovery).
-    """
-    encoded: List[List[int]] = []
-    start_id = 2
-    end_id = 3
-    unk_id = 1
 
-    for record in records:
-        lang = record.get("lang") or "en"
-        tokens = record.get("tokens") or []
-        ids = [start_id]
-        for token in tokens:
-            if not isinstance(token, dict):
-                continue
-            word = (
-                token.get("normalized")
-                or token.get("stem")
-                or token.get("original")
-                or ""
-            )
-            word = str(word).strip()
-            if not word:
-                ids.append(unk_id)
-                continue
-            cid = letter_chain_id(word, lang)
-            row = chain_to_row(cid, embed_rows)
-            ids.append(row)
-        ids.append(end_id)
-        if len(ids) > 2:
-            encoded.append(ids)
-
-    return encoded
-
+# removed duplicate def encode_records
 
 # ============================================================================
 # BATCH GENERATOR
@@ -1762,158 +1662,11 @@ def chain_to_row(chain_id: int, embed_rows: int = None) -> int:
         return _accd_special_tensor("0001")  # unk tensor
     return _accd_content_tensor(int(chain_id))
 
-def build_vocab(records, embed_rows: int = None):
-    _ACCD_OPEN["uid_to_embed"].clear()
-    _ACCD_OPEN["chain_to_embed"].clear()
-    _ACCD_OPEN["embed_meta"].clear()
-    _ACCD_OPEN["occupied"] = set()
-    _ACCD_OPEN["next_id"] = 0
 
-    _accd_seed_singular_units()
-    # specials: hardcoded 0000-0004 only; tensor AFTER content (not rows 0-4)
-    _accd_bind_special_tensors()
-
-    vocab = {
-        "<pad>": _accd_special_tensor("0000"),
-        "<unk>": _accd_special_tensor("0001"),
-        "<reserved>": _accd_special_tensor("0002"),
-        "<start>": _accd_special_tensor("0003"),
-        "<end>": _accd_special_tensor("0004"),
-        "0000": _accd_special_tensor("0000"),
-        "0001": _accd_special_tensor("0001"),
-        "0002": _accd_special_tensor("0002"),
-        "0003": _accd_special_tensor("0003"),
-        "0004": _accd_special_tensor("0004"),
-    }
-    reverse = {v: k for k, v in vocab.items() if k.startswith("<")}
-
-    for record in records or []:
-        lang = record.get("lang") or "en"
-        for token in record.get("tokens") or []:
-            if not isinstance(token, dict):
-                continue
-            word = (token.get("normalized") or token.get("stem") or token.get("original") or "")
-            word = str(word).strip()
-            if not word:
-                continue
-            seat = letter_chain_id(word, lang)
-            if seat < 0:
-                continue
-            tid = _accd_content_tensor(seat)
-            vocab[word] = tid
-            reverse.setdefault(tid, word)
-
-    for ident, seat in _ACCD_OPEN["uid_to_embed"].items():
-        tid = _accd_content_tensor(seat)
-        vocab[f"uid:{ident}"] = tid
-        reverse.setdefault(tid, f"uid:{ident}")
-    for key, seat in _ACCD_OPEN["chain_to_embed"].items():
-        tid = _accd_content_tensor(seat)
-        vocab[f"chain:{key}"] = tid
-        reverse.setdefault(tid, f"chain:{key}")
-
-    content_n = int(_ACCD_OPEN["next_id"])
-    # content 0..content_n-1; specials next_id..next_id+4
-    table_size = content_n + 5
-    build_vocab._last_chain_to_word = dict(_ACCD_OPEN["chain_to_embed"])  # type: ignore
-    build_vocab._embed_rows = table_size  # type: ignore
-    build_vocab._accd_open = _ACCD_OPEN  # type: ignore
-    print(
-        "[open_chain] content_seats", content_n,
-        "tensor_table", table_size,
-        "specials", "0000-0004 after content",
-        "units", len(_ACCD_OPEN["uid_to_embed"]),
-        "chains", len(_ACCD_OPEN["chain_to_embed"]),
-    )
-    return vocab, reverse
-
-def encode_records(records, vocab, embed_rows: int = None):
-    """
-    Identity stream (debug): 0003, unit_uids..., 0004
-    Tensor stream (train):   special_tensor, content_tensor(seat)..., special_tensor
-    Returns tensor ids for MiniCompanionAI; also sets encode_records.last_identity.
-    """
-    encoded = []
-    identities = []
-    start_m, end_m, unk_m = "0003", "0004", "0001"
-    start_t = _accd_special_tensor(start_m)
-    end_t = _accd_special_tensor(end_m)
-    unk_t = _accd_special_tensor(unk_m)
-
-    for record in records or []:
-        lang = record.get("lang") or "en"
-        ids = [start_t]
-        ident_row = [start_m]
-        for token in record.get("tokens") or []:
-            if not isinstance(token, dict):
-                continue
-            word = (token.get("normalized") or token.get("stem") or token.get("original") or "")
-            word = str(word).strip()
-            if not word:
-                ids.append(unk_t)
-                ident_row.append(unk_m)
-                continue
-            units = _accd_units_for_token(word, lang)
-            if not units:
-                ids.append(unk_t)
-                ident_row.append(unk_m)
-                continue
-            uids = []
-            for unit_ident, surface in units:
-                if isinstance(unit_ident, int) and unit_ident >= 0:
-                    seat = _accd_seat_unit(
-                        unit_ident, kind="lang", surface=surface,
-                        id_index=unit_ident, preferred=unit_ident,
-                    )
-                    uids.append(unit_ident)
-                    ids.append(_accd_content_tensor(seat))
-                    ident_row.append(unit_ident)
-                else:
-                    kind = "code" if str(unit_ident).startswith("sym:") else "number"
-                    seat = _accd_seat_unit(
-                        unit_ident, kind=kind, surface=surface,
-                        id_index=None, preferred=None,
-                    )
-                    uids.append(unit_ident)
-                    ids.append(_accd_content_tensor(seat))
-                    # identity: positive face seat for code; digit markers for numbers
-                    if str(unit_ident).startswith("sym:"):
-                        try:
-                            ident_row.append(int(str(unit_ident).split(":", 1)[1]))
-                        except Exception:
-                            ident_row.append(unit_ident)
-                    else:
-                        ident_row.append(unit_ident)
-            if len(uids) > 2:
-                _accd_register_chain(uids)
-        ids.append(end_t)
-        ident_row.append(end_m)
-        if len(ids) > 2:
-            encoded.append(ids)
-            identities.append(ident_row)
-
-    encode_records.last_identity = identities  # type: ignore
-    return encoded
-
-print("[open_chain] integrated: specials=0000-0004 markers only; content seats from 0; home identity 0003,7,14,12,4,0004")
+# removed duplicate def build_vocab
 
 
-# ACCD-DEDUPE-UNITS
-# One surface unit → one seat (shared Latin a..z). Digraphs atomic (g != gb).
-# Lang-specific glyphs (é, ṣ, …) get their own seat. Chains unique by key.
-# Specials markers 0000-0004; CE class ids next_id+0..4. No negative tensor ids.
-# Grid may repeat docs; vocab seats never duplicate.
-
-_ACCD_DIGRAPHS = {
-    "yo": ["gb", "gh", "kp", "sh"],
-    "ig": ["ch", "gb", "gw", "kp", "kw", "ny", "nw", "sh"],
-    "ha": ["sh", "ts", "kw", "gw", "fy", "ky"],
-    "en": [],
-    "fr": [],
-    "de": [],
-}
-
-_LATIN = set("abcdefghijklmnopqrstuvwxyz")
+# removed duplicate def encode_records
 
 def _accd_unit_list_for_lang(lang, alpha_str):
     code = str(lang or "en").lower().split("-")[0]
@@ -2090,21 +1843,8 @@ def _accd_vocab_size_content_plus_specials():
 
 _orig_build_vocab_dedupe = build_vocab
 
-def build_vocab(records, embed_rows=None):
-    vocab, reverse = _orig_build_vocab_dedupe(records, embed_rows=embed_rows)
-    try:
-        _accd_bind_special_tensors()
-        build_vocab._embed_rows = _accd_vocab_size_content_plus_specials()
-    except Exception:
-        pass
-    return vocab, reverse
 
-print("[open_chain] ACCD-DEDUPE-UNITS bound: shared Latin, unique surfaces, unique chains")
-
-# ACCD-MAP-SEAT-9E9
-# Letter-chain uID in tensor. Seat = uID % ACCD_TOTAL_SEATS only.
-# No string hash, no 9_000_000_000 band, no digit-pack story.
-ACCD_TOTAL_SEATS = 9_505_550_000  # 10-digit, starts with 9 — source of truth
+# removed duplicate def build_vocab
 
 def _accd_L_probe(lang="en"):
     return max(1, {"en": 26, "yo": 36, "fr": 40, "ig": 34}.get((lang or "en")[:2].lower(), 26))
@@ -2354,3 +2094,8 @@ def encode_records(records, vocab, embed_rows=None):
 
 print("[ACCD-TRAIN-SEAT] face seat wire bound: logical face -> dense rows")
 
+# ACCD-TRAIN-AUTHORITY
+# Runtime build_vocab / encode_records = LAST definitions in this file (ACCD-TRAIN-SEAT).
+# Earlier def build_vocab/encode_records are dead after rebind — do not call by line number.
+# Query/stream must NOT import those mid-file defs; use tokenizer face + response_stream encode_prompt.
+print("[ACCD-TRAIN-AUTHORITY] last bind = ACCD-TRAIN-SEAT")

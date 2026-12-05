@@ -5859,7 +5859,7 @@ document.addEventListener("click", function (ev) {
     chatBox.scrollTop = chatBox.scrollHeight;
     return { div: div, tray: tray, body: body };
   }
-  function statusToTray(tray, ev) {
+  function __removed_statusToTray(tray, ev) {
     if (!tray || !ev) return;
     var pill = document.createElement("div");
     pill.className = "status-pill pending";
@@ -5872,7 +5872,7 @@ document.addEventListener("click", function (ev) {
       tray.querySelectorAll(".status-pill.pending").forEach(function (el) { el.classList.remove("pending"); el.classList.add("ok"); });
     }
   }
-  window.accdStreamAiReply = async function (promptText) {
+  /*DEDUPED*/ window.__removed_accdStreamAiReply = async function (promptText) {
     if (typeof streamGenerate !== "function") {
       console.warn("streamGenerate missing");
       return;
@@ -5943,7 +5943,7 @@ document.addEventListener("click", function (ev) {
     chatBox.scrollTop = chatBox.scrollHeight;
     return { div: div, tray: tray, body: body };
   }
-  function statusToTray(tray, ev) {
+  function __removed_statusToTray(tray, ev) {
     if (!tray || !ev) return;
     var pill = document.createElement("div");
     pill.className = "status-pill pending";
@@ -5959,7 +5959,7 @@ document.addEventListener("click", function (ev) {
       });
     }
   }
-  window.accdStreamAiReply = async function (promptText, opts) {
+  /*DEDUPED*/ window.__removed_accdStreamAiReply = async function (promptText, opts) {
     opts = opts || {};
     if (typeof streamGenerate !== "function") {
       console.warn("streamGenerate missing");
@@ -6069,7 +6069,7 @@ document.addEventListener("click", function (ev) {
     window.__accdAiDedup = true;
     var orig = window.accdStreamAiReply;
     if (typeof orig === "function") {
-      window.accdStreamAiReply = async function (promptText, opts) {
+      /*DEDUPED*/ window.__removed_accdStreamAiReply = async function (promptText, opts) {
         window.__accdLastStreamAt = Date.now();
         window.__accdStreamLive = true;
         try {
@@ -6724,4 +6724,5 @@ window.accdPersistStreamAi = async function (text, serverPersist, options) {
   };
   console.log("[ACCD-STREAM-R2-CLIENT] streamGenerate installed");
 })();
-
+// ACCD-DEDUPE-STREAM-FINAL
+console.log('[ACCD-DEDUPE-STREAM-FINAL]');

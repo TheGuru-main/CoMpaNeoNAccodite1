@@ -1311,180 +1311,11 @@ def uid_sequence_with_code(
 
 
 
-def identity_stream(token: str, lang: str = "en") -> list:
-    """
-    Main identity stream (train/place). Not the full code highlighter.
 
-    letter  -> 0-based alphabet index
-    digit   -> atomic marker "000".."009" (never split to 3 ints)
-    symbol  -> positive face id (symbol_base+col) via match_code_symbol
-               (# is a symbol here, NOT a line-comment eater)
-
-    KEYWORDS/BUILTINS statics: applied on letter-runs after scan.
-    """
-    raw = str(token or "")
-    if not raw:
-        return []
-    code = normalize_lang(lang)
-    out = []
-
-    try:
-        try:
-            from code_symbol_registry import (
-                match_code_symbol,
-                code_symbol_identity,
-            )
-        except ImportError:
-            from backend.code_symbol_registry import (
-                match_code_symbol,
-                code_symbol_identity,
-            )
-    except Exception:
-        match_code_symbol = None
-        code_symbol_identity = None
-
-    # Optional static role tags for identifier spans
-    try:
-        try:
-            from code_tokenizer import KEYWORDS, BUILTINS, classify_code_token
-        except ImportError:
-            from backend.code_tokenizer import KEYWORDS, BUILTINS, classify_code_token
-    except Exception:
-        KEYWORDS, BUILTINS = set(), set()
-        def classify_code_token(tok: str) -> str:
-            return "IDENT"
-
-    i = 0
-    n = len(raw)
-    while i < n:
-        ch = raw[i]
-        if ch.isspace():
-            i += 1
-            continue
-
-        # 1) Longest registered code symbol (includes # ( ) . / _ etc.)
-        if match_code_symbol is not None:
-            sym = match_code_symbol(raw, i)
-            if sym:
-                try:
-                    ident = code_symbol_identity(sym)
-                except Exception:
-                    ident = {"uid": None, "col": None}
-                out.append({
-                    "kind": "symbol",
-                    "token": sym,
-                    "uid": ident.get("uid"),
-                    "col": ident.get("col"),
-                    "grid": "code",
-                    "class": "OPERATOR",
-                })
-                i += len(sym)
-                continue
-
-        # 2) Digit -> atomic marker 000..009
-        if ch.isdigit() and ch in DIGIT_MARKERS:
-            out.append({
-                "kind": "digit",
-                "token": ch,
-                "marker": DIGIT_MARKERS[ch],
-                "grid": "digit",
-            })
-            i += 1
-            continue
-
-        # 3) Identifier / keyword / builtin letter-run
-        if ch.isalpha() or ch == "_":
-            j = i + 1
-            while j < n and (raw[j].isalnum() or raw[j] == "_"):
-                j += 1
-            span = raw[i:j]
-            low = span.lower()
-            if low in KEYWORDS:
-                role, cls = "keyword", "KEYWORD"
-            elif span in BUILTINS or low in {b.lower() for b in BUILTINS}:
-                role, cls = "builtin", "BUILTIN"
-            else:
-                role, cls = "identifier", classify_code_token(span)
-            for c in span:
-                if c == "_":
-                    # underscore often in registry; if not matched above, keep visible
-                    if match_code_symbol is not None and match_code_symbol("_", 0) == "_":
-                        try:
-                            ident = code_symbol_identity("_")
-                        except Exception:
-                            ident = {"uid": None, "col": None}
-                        out.append({
-                            "kind": "symbol",
-                            "token": "_",
-                            "uid": ident.get("uid"),
-                            "col": ident.get("col"),
-                            "grid": "code",
-                            "class": "OPERATOR",
-                        })
-                    else:
-                        out.append({"kind": "unregistered", "token": "_", "uid": None})
-                elif c.isdigit() and c in DIGIT_MARKERS:
-                    out.append({
-                        "kind": "digit",
-                        "token": c,
-                        "marker": DIGIT_MARKERS[c],
-                        "grid": "digit",
-                        "role": role,
-                    })
-                elif c.isalpha():
-                    idx = alphabet_index(c, code, text_context=span)
-                    if idx is not None:
-                        out.append({
-                            "kind": "letter",
-                            "token": c,
-                            "index": int(idx),
-                            "role": role,
-                            "class": cls,
-                        })
-            i = j
-            continue
-
-        # 4) Unknown punct
-        out.append({"kind": "unregistered", "token": ch, "uid": None})
-        i += 1
-
-    return out
+# removed early def identity_stream (FORCE is authority)
 
 
-
-
-def uid_chain(token: str, lang: str = "en") -> list:
-    """Full place/train chain. Whitespace skipped. Letters + digit markers + symbol uids + unregistered as uORD."""
-    """
-    Full identity chain for serialize + S + start_row.
-
-    Units (in order, nothing omitted for calculation):
-      letter  -> int index (0-based alphabet)
-      digit   -> str marker "000".."009"
-      symbol  -> int positive face seat (symbol_base+col)
-      unregistered kept as ("unreg", token) only if needed for audit —
-                 M5.4: unregistered -> u{ord} on chain; S includes unit_S_value
-
-    Code symbols and digit markers identify on the same chain as letters.
-    """
-    stream = identity_stream(token, lang)
-    out: list = []
-    for x in stream:
-        k = x.get("kind")
-        if k == "letter" and x.get("index") is not None:
-            out.append(int(x["index"]))
-        elif k == "digit" and x.get("marker"):
-            out.append(str(x["marker"]))
-        elif k == "symbol" and x.get("uid") is not None:
-            out.append(x["uid"] if isinstance(x.get("uid"), int) else str(x.get("uid")))  # positive face preferred
-        elif k == "unregistered":
-            ch = str(x.get("token") or "")
-            if not ch or ch.isspace():
-                continue
-            # M5.4: stable unit, never drop from chain/S
-            out.append("u" + str(ord(ch[0])))
-    return out
-
+# removed early def uid_chain (FORCE is authority)
 
 def unit_S_value(unit) -> int:
     """Numeric contribution of one chain unit to S."""
@@ -3030,6 +2861,78 @@ print(
 )
 
 
+
+def identity_stream(token: str, lang: str = "en") -> list:
+    """Stub until FORCE rebind; letter/digit/symbol via face helpers when available."""
+    raw = str(token or "")
+    if not raw:
+        return []
+    out = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if ch.isspace():
+            i += 1
+            continue
+        # longest code symbol
+        try:
+            from code_symbol_registry import match_code_symbol, CODE_SYMBOL_TO_COLUMN
+        except Exception:
+            try:
+                from backend.code_symbol_registry import match_code_symbol, CODE_SYMBOL_TO_COLUMN
+            except Exception:
+                match_code_symbol = None
+                CODE_SYMBOL_TO_COLUMN = {}
+        if match_code_symbol is not None:
+            sym = match_code_symbol(raw, i)
+            if sym:
+                col = CODE_SYMBOL_TO_COLUMN.get(sym)
+                uid = None
+                try:
+                    uid = face_symbol_uid(sym)
+                except Exception:
+                    try:
+                        uid = int(ACCD_FACE["symbol_base"]) + int(col)
+                    except Exception:
+                        uid = col
+                out.append({"kind": "symbol", "token": sym, "uid": uid, "col": col, "grid": "code"})
+                i += len(sym)
+                continue
+        if ch.isdigit():
+            try:
+                from tokenizer import DIGIT_MARKERS  # may fail mid-module
+            except Exception:
+                DIGIT_MARKERS = {str(d): f"00{d}" for d in range(10)}
+                DIGIT_MARKERS = {str(d): ("00" + str(d))[-3:] for d in range(10)}
+            marker = DIGIT_MARKERS.get(ch, ("00" + ch)[-3:])
+            out.append({"kind": "digit", "token": ch, "marker": marker, "grid": "digit"})
+            i += 1
+            continue
+        if ch.isalpha() or ch == "_":
+            j = i + 1
+            while j < n and (raw[j].isalnum() or raw[j] == "_"):
+                j += 1
+            span = raw[i:j]
+            for c in span:
+                if c == "_":
+                    continue
+                if c.isdigit():
+                    out.append({"kind": "digit", "token": c, "marker": ("00" + c)[-3:], "grid": "digit"})
+                elif c.isalpha():
+                    try:
+                        idx = alphabet_index(c, lang, text_context=span)
+                    except Exception:
+                        idx = None
+                    if idx is not None:
+                        out.append({"kind": "letter", "token": c, "index": int(idx)})
+            i = j
+            continue
+        out.append({"kind": "unregistered", "token": ch, "uid": None})
+        i += 1
+    return out
+
+
 _accd_identity_stream_orig = identity_stream
 
 
@@ -3097,10 +3000,14 @@ def uid_chain(token: str, lang: str = "en"):
 def identity_stream(token: str, lang: str = "en"):
     # call underlying implementation if we saved it
     fn = globals().get("_accd_identity_stream_orig")
-    if fn is None:
-        # fall back: rebuild minimal from face code path
-        from tokenizer import identity_stream as _missing  # noqa — should not happen
+    if fn is None or fn is identity_stream:
         stream = []
+        # no orig: empty then only positive patch below won't help — call stub via name
+        _stub = globals().get("_accd_identity_stream_stub")
+        if _stub:
+            stream = _stub(token, lang)
+        else:
+            stream = []
     else:
         stream = fn(token, lang)
     out = []

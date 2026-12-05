@@ -193,80 +193,7 @@ cancellation = ResponseCancellation()
 # TOKENIZER HELPERS
 # ---------------------------------------------------------------------------
 
-def encode_prompt(
-    text: str,
-    vocab: Dict[str, int],
-    lang: str = "en",
-):
-    """
-    Encode text using the existing tokenizer.
 
-    This deliberately follows the same vocabulary rules
-    used by summary.py and train.py.
-    """
-
-    lang = normalize_lang(lang)
-
-    tokens = tokenize(
-        text,
-        lang,
-    )
-
-    ids = [
-        vocab.get("<start>", 2)
-    ]
-
-    for token in tokens:
-        stem = token.get("stem") or ""
-        original = token.get("original") or ""
-        word = stem if stem else original
-        row = None
-        try:
-            from training.train import letter_chain_id, chain_to_row, EMBED_ROWS
-            import os as _os
-            cid = letter_chain_id(word, lang)
-            if cid is not None and int(cid) >= 0:
-                row = chain_to_row(int(cid), int(_os.environ.get("ACCD_EMBED_ROWS", EMBED_ROWS)))
-        except Exception:
-            row = None
-        if row is None:
-            if stem in vocab:
-                row = vocab.get(stem, 1)
-            elif original in vocab:
-                row = vocab.get(original, 1)
-            else:
-                row = vocab.get("<unk>", 1)
-        ids.append(int(row))
-
-    ids.append(
-        vocab.get("<end>", 3)
-    )
-
-    return ids
-
-
-def decode_token(
-    token_id: int,
-    reverse: Dict[int, str],
-    vocab: Dict[str, int],
-) -> Optional[str]:
-
-    if token_id in {
-        vocab.get("<pad>", 0),
-        vocab.get("<start>", 2),
-        vocab.get("<end>", 3),
-    }:
-        return None
-
-    return reverse.get(
-        token_id,
-        "<unk>",
-    )
-
-
-# ---------------------------------------------------------------------------
-# RESPONSE STREAM
-# ---------------------------------------------------------------------------
 
 class ResponseStream:
     """
@@ -1063,96 +990,16 @@ print(
 
 # ACCD-OPENCHAIN-ENCODE
 # Align stream encode with open-chain vocab (0003/0004 markers, content seats).
-def encode_prompt(text: str, vocab: Dict[str, int], lang: str = "en"):
-    """Encode for inference using tokenizer_vocab.json seats when present."""
-    lang = normalize_lang(lang) if "normalize_lang" in dir() else (lang or "en")
-    try:
-        from tokenizer import tokenize, normalize_lang as _nl
-        lang = _nl(lang)
-        tokens = tokenize(text, lang) or []
-    except Exception:
-        tokens = [{"normalized": w, "original": w, "stem": w} for w in (text or "").split()]
-
-    def _id(*keys, default=1):
-        for k in keys:
-            if k in vocab:
-                try:
-                    return int(vocab[k])
-                except Exception:
-                    pass
-        return int(default)
-
-    start_id = _id("0003", "<start>", "start", default=2)
-    end_id = _id("0004", "<end>", "end", default=3)
-    unk_id = _id("0001", "<unk>", "unk", default=1)
-
-    ids = [start_id]
-    for token in tokens:
-        if not isinstance(token, dict):
-            continue
-        word = (
-            token.get("stem")
-            or token.get("normalized")
-            or token.get("original")
-            or ""
-        )
-        word = str(word).strip()
-        if not word:
-            continue
-        row = None
-        # surface / chain keys in vocab
-        for key in (word, word.lower(), f"chain:{word}"):
-            if key in vocab:
-                try:
-                    row = int(vocab[key])
-                    break
-                except Exception:
-                    pass
-        if row is None:
-            try:
-                from training.train import letter_chain_id
-                # open-chain may expose unit stream via encode_records path
-                cid = letter_chain_id(word, lang)
-                if cid is not None and str(cid) in vocab:
-                    row = int(vocab[str(cid)])
-                elif cid is not None and f"chain:{cid}" in vocab:
-                    row = int(vocab[f"chain:{cid}"])
-            except Exception:
-                pass
-        if row is None:
-            # char/unit fallback: map each char via vocab "a".."z" or uid:N
-            for ch in word.lower():
-                if ch in vocab:
-                    try:
-                        ids.append(int(vocab[ch]))
-                        continue
-                    except Exception:
-                        pass
-                uk = f"uid:{ord(ch)}"
-                if uk in vocab:
-                    ids.append(int(vocab[uk]))
-                else:
-                    ids.append(unk_id)
-            continue
-        ids.append(int(row))
-    ids.append(end_id)
-    if len(ids) < 2:
-        ids = [start_id, end_id]
-    return ids
 
 
-def decode_token(token_id: int, reverse: Dict[int, str], vocab: Dict[str, int]):
-    start_id = int(vocab.get("0003", vocab.get("<start>", 2)))
-    end_id = int(vocab.get("0004", vocab.get("<end>", 3)))
-    pad_id = int(vocab.get("0000", vocab.get("<pad>", 0)))
-    if token_id in {pad_id, start_id, end_id}:
-        return None
-    return reverse.get(token_id, reverse.get(int(token_id), None))
-
-print("[ACCD] open-chain encode_prompt / decode_token rebound")
 
 
 # ACCD-STREAM-R2-TEXT
+
+
+print("[ACCD-STREAM-R2-TEXT] encode clamp + decode")
+
+# ACCD-ENCODE-FINAL-STABLE — sole runtime encode/decode for stream
 def encode_prompt(text, vocab, lang="en"):
     try:
         from tokenizer import tokenize, normalize_lang as _nl
@@ -1202,16 +1049,11 @@ def encode_prompt(text, vocab, lang="en"):
                     pass
         if row is None:
             for ch in word.lower():
-                if ch in vocab:
-                    ids.append(_clamp(vocab[ch]))
-                else:
-                    ids.append(unk_id)
+                ids.append(_clamp(vocab[ch]) if ch in vocab else unk_id)
             continue
         ids.append(_clamp(row))
     ids.append(end_id)
-    if len(ids) < 2:
-        ids = [start_id, end_id]
-    return ids
+    return ids if len(ids) >= 2 else [start_id, end_id]
 
 def decode_token(token_id, reverse, vocab):
     try:
@@ -1224,14 +1066,12 @@ def decode_token(token_id, reverse, vocab):
     if token_id in {pad_id, start_id, end_id}:
         return None
     text = reverse.get(token_id) or reverse.get(str(token_id))
-    if text is None:
+    if not text:
         return None
     s = str(text)
-    if s.startswith("<") and s.endswith(">"):
-        return None
-    if s.startswith("uid:") or s.startswith("chain:"):
+    if (s.startswith("<") and s.endswith(">")) or s.startswith("uid:") or s.startswith("chain:"):
         return None
     return s
 
-print("[ACCD-STREAM-R2-TEXT] encode clamp + decode")
+print("[ACCD-ENCODE-FINAL-STABLE] stream encode/decode locked")
 

@@ -6877,3 +6877,93 @@ console.log('[ACCD-DEDUPE-STREAM-FINAL]');
   console.log("[ACCD-STREAM-HTML-BRIDGE] format + HITL rich");
 })();
 
+// ACCD-HITL-DISPATCH — Approve runs real registry tools
+(function () {
+  window.accdHitlExecute = async function (plan) {
+    plan = plan || {};
+    var calls = Array.isArray(plan.calls) ? plan.calls : [];
+    if (!calls.length && plan.name) {
+      calls = [{ name: plan.name, args: plan.args || {} }];
+    }
+    var room = plan.room_id || plan.workspace_id ||
+      (typeof currentRoomId !== "undefined" ? currentRoomId : null);
+    var org = plan.org_id || (typeof activeOrgId !== "undefined" ? activeOrgId : null);
+    var results = [];
+    for (var i = 0; i < calls.length; i++) {
+      var c = calls[i] || {};
+      var body = {
+        name: c.name,
+        args: c.args || {},
+        workspace_id: room,
+        room_id: room,
+        org_id: org,
+        selected_steps: plan.selected_steps || [],
+      };
+      var res;
+      if (typeof api === "function") {
+        res = await api("/tools/execute", "POST", body);
+      } else {
+        var headers = { "Content-Type": "application/json" };
+        if (typeof authToken !== "undefined" && authToken) {
+          headers.Authorization = "Bearer " + authToken;
+        }
+        var r = await fetch((typeof API_BASE === "string" ? API_BASE : "") + "/tools/execute", {
+          method: "POST", headers: headers, body: JSON.stringify(body),
+        });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        res = await r.json();
+      }
+      results.push(res);
+      if (res && res.ok && window.accdRenderArtifactStage) {
+        var data = res.result || {};
+        var path = data.path || data.file || data.zip_path || data.url;
+        if (path || data.previewHtml || c.name === "doc.pdf.create" || c.name === "archive.zip.create") {
+          window.accdRenderArtifactStage({
+            kind: (c.name || "").indexOf("zip") >= 0 ? "zip" : (c.name || "").indexOf("pdf") >= 0 ? "file" : "file",
+            name: path || c.name,
+            url: data.url || path || "",
+            previewText: typeof data === "string" ? data : JSON.stringify(data).slice(0, 2000),
+          });
+        }
+      }
+    }
+    return results;
+  };
+
+  // Default onApprove when card carries data-hitl-plan JSON
+  var _card = window.accdRenderHitlCard;
+  if (typeof _card === "function" && !_card._dispatch) {
+    window.accdRenderHitlCard = function (opts) {
+      opts = opts || {};
+      if (!opts.onApprove) {
+        opts.onApprove = async function (selected, card) {
+          var plan = opts.plan || (card && card._hitlPlan) || null;
+          if (!plan) {
+            console.warn("[HITL] no plan on approve");
+            return;
+          }
+          plan.selected_steps = selected;
+          try {
+            var out = await window.accdHitlExecute(plan);
+            console.log("[HITL] dispatch", out);
+            if (card) {
+              var note = document.createElement("div");
+              note.style.fontSize = "0.8rem";
+              note.style.opacity = "0.85";
+              note.textContent = "Ran " + (out && out.length ? out.length : 0) + " tool(s)";
+              card.appendChild(note);
+            }
+          } catch (e) {
+            alert("Tool failed: " + (e && e.message ? e.message : e));
+          }
+        };
+      }
+      var card = _card.call(this, opts);
+      if (card && opts.plan) card._hitlPlan = opts.plan;
+      return card;
+    };
+    window.accdRenderHitlCard._dispatch = true;
+  }
+  console.log("[ACCD-HITL-DISPATCH] Approve -> /tools/execute");
+})();
+

@@ -1394,4 +1394,74 @@ def build_registry(
         }
 
 
+
+
+    # ACCD-ONCALL-TOOLS
+    _ONCALL_JOBS = {}
+
+    @reg.tool(
+        name="oncall.start",
+        category="oncall",
+        description="Start a job lifecycle (coding/import/build/ast). Returns job_id.",
+        mutating=True,
+    )
+    def oncall_start(job: str = "generic", note: str = "", room_id: str = "", workspace_id: str = ""):
+        import time, uuid
+        jid = "job_" + uuid.uuid4().hex[:12]
+        _ONCALL_JOBS[jid] = {
+            "id": jid,
+            "job": job,
+            "note": note,
+            "room_id": room_id or workspace_id,
+            "status": "running",
+            "started": time.time(),
+            "log": [],
+        }
+        return {"ok": True, "job_id": jid, "status": "running", "job": job}
+
+    @reg.tool(
+        name="oncall.report",
+        category="oncall",
+        description="Append a progress line to an oncall job.",
+        mutating=True,
+    )
+    def oncall_report(job_id: str, message: str = "", level: str = "info"):
+        import time
+        j = _ONCALL_JOBS.get(job_id)
+        if not j:
+            return {"ok": False, "error": "unknown job_id"}
+        j["log"].append({"t": time.time(), "level": level, "message": message})
+        return {"ok": True, "job_id": job_id, "status": j["status"], "log_len": len(j["log"])}
+
+    @reg.tool(
+        name="oncall.complete",
+        category="oncall",
+        description="Mark oncall job complete or failed.",
+        mutating=True,
+    )
+    def oncall_complete(job_id: str, ok: bool = True, summary: str = ""):
+        import time
+        j = _ONCALL_JOBS.get(job_id)
+        if not j:
+            return {"ok": False, "error": "unknown job_id"}
+        j["status"] = "done" if ok else "failed"
+        j["ended"] = time.time()
+        j["summary"] = summary
+        return {"ok": True, "job_id": job_id, "status": j["status"], "summary": summary}
+
+    @reg.tool(
+        name="oncall.status",
+        category="oncall",
+        description="Read oncall job status and recent log.",
+        mutating=False,
+    )
+    def oncall_status(job_id: str = ""):
+        if not job_id:
+            return {"ok": True, "jobs": list(_ONCALL_JOBS.keys())}
+        j = _ONCALL_JOBS.get(job_id)
+        if not j:
+            return {"ok": False, "error": "unknown job_id"}
+        return {"ok": True, "job": j}
+
+
     return reg

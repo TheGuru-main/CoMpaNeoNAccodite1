@@ -154,7 +154,23 @@ def tool_loop(
         results_block = []
         for call in tool_calls:
             name = call["name"]
-            args = call["args"]
+            args = call.get("args") or {}
+
+            # ACCD-HITL-AUTOCARD: frontend may pause mutating tools for Approve
+            try:
+                _spec = registry._tools.get(name) if registry is not None else None
+                if _spec is not None and getattr(_spec, "mutating", False):
+                    frames.append(
+                        "#hitl#" + json.dumps({
+                            "title": f"Approve tool: {name}",
+                            "steps": [{"id": name, "label": name, "checked": True}],
+                            "plan": {"calls": [{"name": name, "args": args}]},
+                            "mutating": True,
+                        })
+                    )
+            except Exception as _he:
+                print("[HITL-AUTOCARD]", type(_he).__name__, _he)
+
             if progress is not None:
                 try: frames.append(progress.tool_call(name, args))
                 except Exception: pass

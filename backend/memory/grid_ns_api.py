@@ -195,10 +195,14 @@ def place_ns_object(
             "media_type": media_type or "text",
             "filename": filename or "",
             "payload_ref": payload_ref or "",
+            # ACCD-PLACE-SOURCE-STAMP
             "placement": {
                 "start_row": placed.get("start_row"),
                 "start_col": placed.get("start_col"),
                 "doc_uid": placed.get("doc_uid"),
+                "source": (placed.get("place_source")
+                           or (placed.get("extra") or {}).get("place_source")
+                           or "content_place_from_name"),
             },
         }
     return {

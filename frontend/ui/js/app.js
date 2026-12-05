@@ -6967,3 +6967,39 @@ console.log('[ACCD-DEDUPE-STREAM-FINAL]');
   console.log("[ACCD-HITL-DISPATCH] Approve -> /tools/execute");
 })();
 
+// ACCD-HITL-FRAME — parse #hitl# from stream/tool frames
+(function () {
+  function handleHitlFrame(raw) {
+    var s = String(raw || "");
+    if (s.indexOf("#hitl#") !== 0) return false;
+    try {
+      var data = JSON.parse(s.slice(6));
+      if (typeof window.accdRenderHitlCard === "function") {
+        window.accdRenderHitlCard({
+          title: data.title || "Approve tool",
+          steps: data.steps || [],
+          plan: data.plan || null,
+        });
+      }
+      return true;
+    } catch (e) {
+      console.warn("hitl frame", e);
+      return false;
+    }
+  }
+  window.accdHandleHitlFrame = handleHitlFrame;
+  var _rf = window.renderFrames;
+  if (typeof _rf === "function" && !_rf._hitl) {
+    window.renderFrames = function (container, frames) {
+      if (Array.isArray(frames)) {
+        frames.forEach(function (f) {
+          if (String(f).indexOf("#hitl#") === 0) handleHitlFrame(f);
+        });
+      }
+      return _rf.apply(this, arguments);
+    };
+    window.renderFrames._hitl = true;
+  }
+  console.log("[ACCD-HITL-FRAME] wired");
+})();
+

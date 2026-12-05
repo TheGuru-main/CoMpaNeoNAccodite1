@@ -2099,3 +2099,19 @@ print("[ACCD-TRAIN-SEAT] face seat wire bound: logical face -> dense rows")
 # Earlier def build_vocab/encode_records are dead after rebind — do not call by line number.
 # Query/stream must NOT import those mid-file defs; use tokenizer face + response_stream encode_prompt.
 print("[ACCD-TRAIN-AUTHORITY] last bind = ACCD-TRAIN-SEAT")
+
+# ACCD-GQA-TRAIN
+# New train only: set env ACCD_N_KV_HEADS (e.g. n_heads//4) when constructing MiniCompanionAI.
+# Old checkpoints require n_kv_heads=None (full MHA). Do not load fp16 MHA weights into GQA shapes.
+def accd_gqa_kv_heads(n_heads: int):
+    import os
+    raw = os.environ.get("ACCD_N_KV_HEADS", "").strip()
+    if not raw:
+        return None
+    try:
+        k = int(raw)
+        if k > 0 and n_heads % k == 0:
+            return k
+    except Exception:
+        pass
+    return None

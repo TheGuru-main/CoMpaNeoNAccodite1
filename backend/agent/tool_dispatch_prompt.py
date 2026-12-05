@@ -91,6 +91,9 @@ if CORS or API path mismatch:
   → known routes only; flag FE path vs backend; no invented endpoints
 if zip after build:
   → archive.zip.create under workspace; report path for artifact stage
+# ACCD-ONCALL-IFS
+if oncall / long job / multi-step agent task:
+  → oncall.start job=... ; tools; oncall.report; oncall.complete (HITL Approve for mutating steps)
 if terminal job / onterminaljobs:
   → room-bound root only; non-zero exit → short defect note, not full log spam
 

@@ -1,8 +1,9 @@
 """
 Canonical Code Symbol Registry.
 Version 1.0.0 — 250 columns x 1 row.
-Identity: -<zero-based column>.
-Existing column assignments must never be reordered.
+Column index hardcoded (stable, never reorder).
+Registry marker = non-negative column.
+Uniform grid marker = face seat (symbol_base+col) in tokenizer — ACCD-REGISTRY-FACE-ALIGN.
 """
 from __future__ import annotations
 
@@ -100,6 +101,11 @@ CODE_SYMBOL_TO_COLUMN = {
 }
 
 CODE_SYMBOL_TO_ID = {
+    symbol: int(index)  # non-negative column; face adds symbol_base in tokenizer
+    for symbol, index in CODE_SYMBOL_TO_COLUMN.items()
+}
+# Deprecated label only (audit); never use as tensor/face id
+CODE_SYMBOL_TO_LEGACY_UID = {
     symbol: f"-{index}"
     for symbol, index in CODE_SYMBOL_TO_COLUMN.items()
 }
@@ -113,15 +119,16 @@ def code_symbol_identity(symbol: str) -> dict:
     if symbol not in CODE_SYMBOL_TO_COLUMN:
         raise KeyError(f"Unregistered code symbol: {symbol!r}")
 
-    column = CODE_SYMBOL_TO_COLUMN[symbol]
-
+    column = int(CODE_SYMBOL_TO_COLUMN[symbol])
+    # Registry marker = column (hardcoded). Face uniform id = symbol_base+column (tokenizer).
     return {
         "type": "code",
         "token": symbol,
-        "uid": f"-{column}",
+        "uid": column,  # non-negative registry marker
+        "col": column,
+        "legacy_uid": f"-{column}",  # audit only
         "grid": "code",
         "row": 0,
-        "col": column,
         "columns": CODE_GRID_COLUMNS,
         "rows": CODE_GRID_ROWS,
         "registry_version": CODE_SYMBOL_REGISTRY_VERSION,

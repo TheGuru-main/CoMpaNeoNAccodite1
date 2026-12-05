@@ -255,19 +255,36 @@ function renderWorkspaceTabs() {
 }
 
 async function createWorkspace(firstMessage) {
+    // ACCD-R7: only alert if workspace_id missing; post-create steps must not look like create failure
     try {
         const data = await api('/workspace', 'POST', { first_message: firstMessage });
-        currentWorkspaceId = data.workspace_id;
-        
-        // Clear chat area for the newly initiated thread context
-        document.getElementById('chatBox').innerHTML = '';
-        appendMessage('user', firstMessage);
-        
-        await loadWorkspaces();
-        // Dispatches directly to the specialized workspace generator context
-        await sendMessage(firstMessage, true);
-    } catch (e) { 
-        alert(`Could not create workspace: ${e.message}`); 
+        const wid = data && (data.workspace_id || data.id || data.room_id);
+        if (!wid) {
+            alert('Could not create workspace: no id returned');
+            return;
+        }
+        currentWorkspaceId = wid;
+        try {
+            const box = document.getElementById('chatBox');
+            if (box) box.innerHTML = '';
+            appendMessage('user', firstMessage);
+        } catch (_) {}
+        try { await loadWorkspaces(); } catch (e2) {
+            console.warn('[ACCD-R7] loadWorkspaces', e2);
+        }
+        try {
+            await sendMessage(firstMessage, true);
+        } catch (e3) {
+            console.warn('[ACCD-R7] first send', e3);
+            appendMessage('ai', 'Workspace ready. Send again if the first reply did not stream.');
+        }
+    } catch (e) {
+        const msg = String((e && e.message) || e || '');
+        if (/already|exists|duplicate/i.test(msg)) {
+            try { await loadWorkspaces(); } catch (_) {}
+            return;
+        }
+        alert('Could not create workspace: ' + msg);
     }
 }
 
@@ -6273,7 +6290,7 @@ window.accdPersistStreamAi = async function (text, serverPersist, options) {
     function onDone(full) {
       var text = String(full || acc || "").trim();
       if (!text) text = FALLBACK;
-      if (bubble.body) bubble.body.textContent = text;
+      if (bubble.body) { if (window.accdRenderStreamBody) window.accdRenderStreamBody(bubble.body, text); else bubble.body.textContent = text; }
       clearTray(bubble.tray);
       window.__accdLastStreamText = text;
       return window.accdPersistStreamAi(text, null, {
@@ -6726,3 +6743,137 @@ window.accdPersistStreamAi = async function (text, serverPersist, options) {
 })();
 // ACCD-DEDUPE-STREAM-FINAL
 console.log('[ACCD-DEDUPE-STREAM-FINAL]');
+
+// ACCD-STREAM-HTML-BRIDGE
+// Structured AI body: bullets, numbers, markers. Never use em dash characters.
+(function () {
+  function esc(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+  // Strip em dash / en dash to plain hyphen or comma spacing
+  function deDash(s) {
+    return String(s || "")
+      .replace(/\u2014/g, " - ")
+      .replace(/\u2013/g, "-")
+      .replace(/\u2015/g, " - ");
+  }
+  window.accdFormatStreamHtml = function (raw) {
+    raw = deDash(raw || "");
+    var lines = raw.split(/\r?\n/);
+    var html = [];
+    var inUl = false, inOl = false;
+    function closeLists() {
+      if (inUl) { html.push("</ul>"); inUl = false; }
+      if (inOl) { html.push("</ol>"); inOl = false; }
+    }
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var mNum = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
+      var mBull = line.match(/^\s*([•\-\*\u2022])\s+(.*)$/);
+      if (mNum) {
+        if (inUl) { html.push("</ul>"); inUl = false; }
+        if (!inOl) { html.push('<ol class="accd-stream-ol">'); inOl = true; }
+        html.push("<li>" + esc(mNum[2]) + "</li>");
+        continue;
+      }
+      if (mBull) {
+        if (inOl) { html.push("</ol>"); inOl = false; }
+        if (!inUl) { html.push('<ul class="accd-stream-ul">'); inUl = true; }
+        html.push("<li>" + esc(mBull[2]) + "</li>");
+        continue;
+      }
+      closeLists();
+      if (!String(line).trim()) {
+        html.push('<div class="accd-stream-gap"></div>');
+      } else {
+        html.push('<p class="accd-stream-p">' + esc(line) + "</p>");
+      }
+    }
+    closeLists();
+    return html.join("");
+  };
+
+  window.accdRenderStreamBody = function (el, text) {
+    if (!el) return;
+    var t = deDash(text || "");
+    if (/^\s*</.test(t) && /<\/[a-z]/i.test(t)) {
+      el.innerHTML = t;
+      return;
+    }
+    el.innerHTML = window.accdFormatStreamHtml(t);
+  };
+
+  // Hook ONE-STREAM token/done body paint if present
+  var _on = window.accdStreamAiReply;
+  if (typeof _on === "function" && !_on._htmlBridge) {
+    /* body paint stays in ONE-STREAM; callers use accdRenderStreamBody */
+  }
+
+  // HITL: image | table | schedule | assignment
+  window.accdRenderHitlRich = function (opts) {
+    opts = opts || {};
+    var host = opts.host || document.getElementById("chatBox");
+    if (!host || typeof window.accdRenderHitlCard !== "function") {
+      console.warn("HITL card missing");
+      return null;
+    }
+    var kind = String(opts.kind || "generic");
+    var steps = opts.steps || [];
+    var title = deDash(opts.title || ("Confirm " + kind));
+    var card = window.accdRenderHitlCard({
+      title: title,
+      steps: steps,
+      onApprove: opts.onApprove,
+      onDeny: opts.onDeny,
+    });
+    if (!card) return null;
+    var art = card.querySelector("[data-hitl-artifacts]") || card;
+    if (kind === "image" && opts.url) {
+      if (window.accdRenderArtifactStage) {
+        window.accdRenderArtifactStage({ type: "image", url: opts.url, name: opts.name || "image" });
+      } else {
+        var img = document.createElement("img");
+        img.className = "artifact-image";
+        img.src = opts.url;
+        img.alt = opts.name || "image";
+        art.appendChild(img);
+      }
+    }
+    if (kind === "table" && opts.rows) {
+      var table = document.createElement("table");
+      table.className = "accd-hitl-table";
+      (opts.rows || []).forEach(function (row, ri) {
+        var tr = document.createElement("tr");
+        (row || []).forEach(function (cell) {
+          var td = document.createElement(ri === 0 ? "th" : "td");
+          td.textContent = deDash(String(cell));
+          tr.appendChild(td);
+        });
+        table.appendChild(tr);
+      });
+      art.appendChild(table);
+    }
+    if (kind === "schedule" && opts.when) {
+      var sch = document.createElement("div");
+      sch.className = "accd-hitl-schedule";
+      sch.innerHTML = "<strong>When:</strong> " + esc(deDash(opts.when)) +
+        (opts.what ? "<br><strong>What:</strong> " + esc(deDash(opts.what)) : "");
+      art.appendChild(sch);
+    }
+    if (kind === "assignment" && (opts.assignee || opts.task)) {
+      var asg = document.createElement("div");
+      asg.className = "accd-hitl-assign";
+      asg.innerHTML = "<strong>Task:</strong> " + esc(deDash(opts.task || "")) +
+        (opts.assignee ? "<br><strong>Assignee:</strong> " + esc(deDash(opts.assignee)) : "");
+      art.appendChild(asg);
+    }
+    if (host && card.parentNode !== host) host.appendChild(card);
+    return card;
+  };
+  console.log("[ACCD-STREAM-HTML-BRIDGE] format + HITL rich");
+})();
+

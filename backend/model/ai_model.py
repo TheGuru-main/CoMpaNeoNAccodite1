@@ -134,16 +134,21 @@ class RotaryPositionalEncoding(nn.Module):
 # ============================================================================
 
 class MultiHeadAttention(nn.Module):
-    def __init__(self, d_model, n_heads, dropout=0.0):
+    # ACCD-GQA: n_kv_heads=None -> classic MHA (load old weights). Set n_kv_heads < n_heads for GQA.
+    def __init__(self, d_model, n_heads, dropout=0.0, n_kv_heads=None):
         super().__init__()
         if d_model % n_heads != 0:
             raise ValueError("d_model must be divisible by n_heads")
         self.d_model = d_model
         self.n_heads = n_heads
+        self.n_kv_heads = int(n_kv_heads) if n_kv_heads is not None else int(n_heads)
+        if self.n_heads % self.n_kv_heads != 0:
+            raise ValueError("n_heads must be divisible by n_kv_heads")
+        self.n_rep = self.n_heads // self.n_kv_heads
         self.head_dim = d_model // n_heads
         self.q_linear = nn.Linear(d_model, d_model, bias=False)
-        self.k_linear = nn.Linear(d_model, d_model, bias=False)
-        self.v_linear = nn.Linear(d_model, d_model, bias=False)
+        self.k_linear = nn.Linear(d_model, self.n_kv_heads * self.head_dim, bias=False)
+        self.v_linear = nn.Linear(d_model, self.n_kv_heads * self.head_dim, bias=False)
         self.out_linear = nn.Linear(d_model, d_model, bias=False)
         self.dropout = nn.Dropout(dropout)
         self.rope = RotaryPositionalEncoding(self.head_dim)
@@ -152,19 +157,23 @@ class MultiHeadAttention(nn.Module):
         self,
         q, k, v,
         *,
-        mask: Optional[torch.Tensor] = None,          # [B,1,Lq,Lk_all]
-        head_mask: Optional[torch.Tensor] = None,     # [B,H,Lq,Lk_all]
-        gsp_prior: Optional[torch.Tensor] = None,     # [B,1|H,Lq,Lk_all]
+        mask: Optional[torch.Tensor] = None,
+        head_mask: Optional[torch.Tensor] = None,
+        gsp_prior: Optional[torch.Tensor] = None,
         kv_cache: Optional[Dict[str, Any]] = None,
     ):
         B, Lq, _ = q.size()
         Lk = k.size(1)
         H = self.n_heads
+        Hkv = self.n_kv_heads
         Hd = self.head_dim
 
         q_ = self.q_linear(q).view(B, Lq, H, Hd).transpose(1, 2)
-        k_ = self.k_linear(k).view(B, Lk, H, Hd).transpose(1, 2)
-        v_ = self.v_linear(v).view(B, Lk, H, Hd).transpose(1, 2)
+        k_ = self.k_linear(k).view(B, Lk, Hkv, Hd).transpose(1, 2)
+        v_ = self.v_linear(v).view(B, Lk, Hkv, Hd).transpose(1, 2)
+        if self.n_rep > 1:
+            k_ = k_.unsqueeze(2).expand(B, Hkv, self.n_rep, Lk, Hd).reshape(B, H, Lk, Hd)
+            v_ = v_.unsqueeze(2).expand(B, Hkv, self.n_rep, Lk, Hd).reshape(B, H, Lk, Hd)
 
         offset = 0
         if kv_cache is not None:
@@ -210,9 +219,9 @@ class MultiHeadAttention(nn.Module):
 # ============================================================================
 
 class TransformerBlock(nn.Module):
-    def __init__(self, d_model, n_heads, d_ff, dropout=0.1):
+    def __init__(self, d_model, n_heads, d_ff, dropout=0.1, n_kv_heads=None):
         super().__init__()
-        self.attn = MultiHeadAttention(d_model, n_heads, dropout)
+        self.attn = MultiHeadAttention(d_model, n_heads, dropout, n_kv_heads=n_kv_heads)
         self.norm1 = nn.LayerNorm(d_model)
         self.ff = nn.Sequential(
             nn.Linear(d_model, d_ff),
@@ -262,8 +271,9 @@ class MiniCompanionAI(nn.Module):
         self.lang_embedding  = nn.Embedding(n_langs, d_model)
         self.dropout_in = nn.Dropout(dropout)
 
+        self.n_kv_heads = n_heads  # default MHA; set env ACCD_N_KV_HEADS later for GQA train
         self.blocks = nn.ModuleList([
-            TransformerBlock(d_model, n_heads, d_ff, dropout)
+            TransformerBlock(d_model, n_heads, d_ff, dropout, n_kv_heads=None)
             for _ in range(n_layers)
         ])
         self.ln_final = nn.LayerNorm(d_model)

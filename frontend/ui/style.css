@@ -2805,3 +2805,22 @@ body:not(.logged-in) .bottom-nav-fixed { display: none !important; }
 .artifact-stage a.artifact-dl {
   color: #00ffaa; text-decoration: none; font-size: 0.85rem;
 }
+
+/* ACCD-STREAM-HTML-BRIDGE */
+.accd-stream-ul, .accd-stream-ol {
+  margin: 0.35rem 0 0.5rem 1.1rem;
+  padding: 0;
+}
+.accd-stream-ul { list-style: disc; }
+.accd-stream-ol { list-style: decimal; }
+.accd-stream-p { margin: 0.25rem 0; line-height: 1.45; }
+.accd-stream-gap { height: 0.4rem; }
+.accd-hitl-table {
+  width: 100%; border-collapse: collapse; font-size: 0.85rem; margin: 0.4rem 0;
+}
+.accd-hitl-table th, .accd-hitl-table td {
+  border: 1px solid rgba(148,163,184,0.35); padding: 0.3rem 0.45rem; text-align: left;
+}
+.accd-hitl-schedule, .accd-hitl-assign {
+  font-size: 0.9rem; margin: 0.35rem 0; opacity: 0.95;
+}

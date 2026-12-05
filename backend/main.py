@@ -3112,3 +3112,71 @@ def get_context_from_memory(query: str) -> str:
         return ""
 
 print("[ACCD] RAG instance-only rebound")
+
+# ACCD-HITL-TOOLS-EXECUTE
+class ToolExecuteRequest(BaseModel):
+    name: str
+    args: dict = {}
+    workspace_id: Optional[str] = None
+    room_id: Optional[str] = None
+    org_id: Optional[str] = None
+    selected_steps: Optional[list] = None
+    approved: bool = True
+
+@app.post("/tools/execute")
+async def tools_execute(req: ToolExecuteRequest, user: User = Depends(get_current_user)):
+    """HITL Approve -> ToolRegistry.dispatch with approved=True."""
+    from integration import bootstrap, get_state
+    bootstrap()
+    st = get_state()
+    registry = st.get("registry")
+    if registry is None:
+        raise HTTPException(503, "tool registry not ready")
+    from agent.tools import ToolCall, ToolResult
+    name = (req.name or "").strip()
+    if not name:
+        raise HTTPException(400, "name required")
+    args = dict(req.args or {})
+    actor = str(getattr(user, "phone", None) or getattr(user, "id", "") or "")
+    ws = req.workspace_id or req.room_id
+    call = ToolCall(
+        name=name,
+        args=args,
+        actor_id=actor,
+        organization_id=req.org_id,
+        workspace_id=ws,
+    )
+    try:
+        result = registry.dispatch(
+            call,
+            allow_mutations=True,
+            approved=bool(req.approved),
+        )
+    except Exception as e:
+        print("[ACCD-HITL] dispatch", type(e).__name__, e)
+        raise HTTPException(500, f"tool failed: {type(e).__name__}: {e}") from e
+    if not isinstance(result, ToolResult):
+        return {
+            "ok": True,
+            "name": name,
+            "result": result,
+            "selected_steps": req.selected_steps or [],
+        }
+    out_val = result.value
+    try:
+        if isinstance(out_val, (bytes, bytearray)):
+            out_val = out_val[:500].decode("utf-8", errors="replace")
+    except Exception:
+        out_val = str(out_val)[:2000]
+    return {
+        "ok": bool(result.ok),
+        "name": name,
+        "result": out_val,
+        "error": result.error,
+        "hash": result.hash,
+        "selected_steps": req.selected_steps or [],
+    }
+
+print("[ACCD] HITL /tools/execute mounted")
+
+

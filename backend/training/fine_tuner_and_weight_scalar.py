@@ -3308,3 +3308,12 @@ if __name__ == "__main__":
                 ),
         }
     )
+
+# ACCD-P4-ROLE-WEIGHT
+def accd_apply_role_weight(sample_weight: float, metadata=None) -> float:
+    try:
+        from roles import role_authority_multiplier
+        role = (metadata or {}).get("author_role") or (metadata or {}).get("role") or "member"
+        return float(sample_weight) * float(role_authority_multiplier(role))
+    except Exception:
+        return float(sample_weight or 1.0)

@@ -770,6 +770,7 @@ async def _accd_response_generate_v2(
 
     generated_ids = []
     generated_text = []
+    self._stream_accum = ""
 
     safe_temperature = max(
         min(float(temperature), 2.0),
@@ -894,22 +895,27 @@ async def _accd_response_generate_v2(
                 yield make_event("cancelled", context, generated_tokens=len(generated_ids))
                 return
             with torch.inference_mode():
-                step_logits = _accd_apply_repetition_penalty(logits.clone(), generated_ids[-64:], repetition_penalty)
-                step_logits = step_logits / safe_temperature
-                step_logits = _accd_top_k_filter(step_logits, top_k)
-                step_logits = _accd_top_p_filter(step_logits, top_p)
-                probs = F.softmax(step_logits, dim=-1)
-                if torch.isnan(probs).any() or torch.isinf(probs).any() or float(probs.sum()) <= 0:
-                    probs = F.softmax(torch.nan_to_num(step_logits, nan=0.0, posinf=0.0, neginf=0.0), dim=-1)
-                next_id = int(torch.multinomial(probs, 1).item())
+                next_id = _accd_fast_sample_next_token(
+                    logits,
+                    generated_ids,
+                    temperature=safe_temperature,
+                    top_k=top_k,
+                    top_p=top_p,
+                    repetition_penalty=repetition_penalty,
+                )
             generated_ids.append(next_id)
-            if next_id == self.vocab.get("<end>", 3):
+            if next_id == self.vocab.get("<end>", 3) or next_id == self.vocab.get("0004", 3):
                 break
 
             token_text = decode_token(next_id, self.reverse, self.vocab)
             if token_text is not None:
                 generated_text.append(token_text)
-                rendered_text = _accd_render_stream_text(generated_text)
+                # ACCD-P2 O(1) append
+                if not hasattr(self, "_stream_accum"):
+                    rendered_text = _accd_append_token_text("", token_text)
+                else:
+                    rendered_text = _accd_append_token_text(getattr(self, "_stream_accum", ""), token_text)
+                self._stream_accum = rendered_text
                 yield make_event("token", context, text=token_text,
                     display_token=_accd_frontend_token(token_text),
                     token_index=token_index, token_id=next_id,
@@ -1075,3 +1081,126 @@ def decode_token(token_id, reverse, vocab):
 
 print("[ACCD-ENCODE-FINAL-STABLE] stream encode/decode locked")
 
+# ACCD-P2-FAST-SAMPLE + O(1) append
+def _accd_append_token_text(current_text: str, next_token: str) -> str:
+    tok = str(next_token or "")
+    if not tok:
+        return current_text
+    if not current_text:
+        return tok
+    if tok[0] in ".,!?;:%)]}»”’" or current_text[-1] in "([{«“‘" or tok.startswith(("'", "’")):
+        return current_text + tok
+    return current_text + " " + tok
+
+def _accd_fast_sample_next_token(
+    logits,
+    generated_ids,
+    *,
+    temperature: float = 0.7,
+    top_k: int = 40,
+    top_p: float = 0.95,
+    repetition_penalty: float = 1.05,
+) -> int:
+    import torch
+    import torch.nn.functional as F
+    step_logits = logits.clone()
+    if repetition_penalty and float(repetition_penalty) > 1.0 and generated_ids:
+        for tid in set(generated_ids[-64:]):
+            try:
+                tid = int(tid)
+                val = step_logits[tid]
+                step_logits[tid] = val * repetition_penalty if val < 0 else val / repetition_penalty
+            except Exception:
+                pass
+    safe_temp = max(min(float(temperature), 2.0), 0.05)
+    step_logits = step_logits / safe_temp
+    vocab_dim = int(step_logits.shape[-1])
+    k = min(max(int(top_k), 1), vocab_dim) if top_k and int(top_k) > 0 else vocab_dim
+    top_vals, top_idx = torch.topk(step_logits, k)
+    if top_p is not None and float(top_p) < 1.0 and k > 1:
+        p_thresh = max(float(top_p), 0.05)
+        probs = F.softmax(top_vals, dim=-1)
+        cum = torch.cumsum(probs, dim=-1)
+        remove = cum > p_thresh
+        remove[0] = False
+        top_vals = top_vals.masked_fill(remove, float("-inf"))
+    probs = F.softmax(top_vals, dim=-1)
+    if torch.isnan(probs).any() or float(probs.sum()) <= 0:
+        return int(top_idx[0].item())
+    chosen = int(torch.multinomial(probs, 1).item())
+    return int(top_idx[chosen].item())
+
+print("[ACCD-P2-FAST-SAMPLE] topk then topp + O(1) append ready")
+
+# ACCD-P2-ENCODE-PARITY — override encode_prompt (last wins)
+def encode_prompt(text, vocab, lang="en", max_len=4096):
+    try:
+        from tokenizer import tokenize, normalize_lang as _nl
+        lang = _nl(lang or "en")
+        tokens = tokenize(text, lang) or []
+    except Exception:
+        tokens = [{"normalized": w, "original": w, "stem": w} for w in str(text or "").split()]
+    def _id(*keys, default=1):
+        for k in keys:
+            if k in vocab:
+                try:
+                    return int(vocab[k])
+                except Exception:
+                    pass
+        return int(default)
+    try:
+        V = max(int(v) for v in vocab.values() if isinstance(v, (int, float))) + 1
+    except Exception:
+        V = max(len(vocab), 8)
+    def _clamp(i):
+        try:
+            i = int(i)
+        except Exception:
+            return _id("0001", "<unk>", default=1) % max(V, 1)
+        if i < 0:
+            i = abs(i) % max(V, 1)
+        if i >= V:
+            i = i % max(V, 1)
+        return i
+    start_id = _clamp(_id("0003", "<start>", "start", default=2))
+    end_id = _clamp(_id("0004", "<end>", "end", default=3))
+    unk_id = _clamp(_id("0001", "<unk>", "unk", default=1))
+    body = []
+    for token in tokens:
+        if not isinstance(token, dict):
+            continue
+        # TRAIN-SEAT order: original / normalized before stem
+        word = str(
+            token.get("original")
+            or token.get("normalized")
+            or token.get("stem")
+            or ""
+        ).strip()
+        if not word:
+            continue
+        row = None
+        for key in (word, word.lower()):
+            if key in vocab:
+                try:
+                    row = int(vocab[key])
+                    break
+                except Exception:
+                    pass
+        if row is None:
+            try:
+                from tokenizer import face_encode_prompt_token
+                row = face_encode_prompt_token(word, lang)
+            except Exception:
+                row = None
+        if row is None:
+            for ch in word.lower():
+                body.append(_clamp(vocab[ch]) if ch in vocab else unk_id)
+            continue
+        body.append(_clamp(row))
+    ml = max(8, int(max_len or 4096))
+    if len(body) > ml - 2:
+        body = body[-(ml - 2):]
+    ids = [start_id] + body + [end_id]
+    return ids if len(ids) >= 2 else [start_id, end_id]
+
+print("[ACCD-P2-ENCODE-PARITY] original/normalized first + max_len + face OOV")

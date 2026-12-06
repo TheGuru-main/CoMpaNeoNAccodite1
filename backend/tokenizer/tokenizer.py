@@ -125,6 +125,18 @@ The tokenizer does not apply crawler K/D traversal.
 
 from __future__ import annotations
 
+# ACCD-P2-HOIST-SYMBOLS — once at module level
+try:
+    match_code_symbol, CODE_SYMBOL_TO_COLUMN  # ACCD-P2-HOIST-SYMBOLS (module)
+except Exception:
+    try:
+        from backend.code_symbol_registry import match_code_symbol, CODE_SYMBOL_TO_COLUMN
+    except Exception:
+        def match_code_symbol(*a, **k):
+            return None
+        CODE_SYMBOL_TO_COLUMN = {}
+
+
 import re
 import unicodedata
 from typing import Any, Iterable
@@ -2877,7 +2889,7 @@ def identity_stream(token: str, lang: str = "en") -> list:
             continue
         # longest code symbol
         try:
-            from code_symbol_registry import match_code_symbol, CODE_SYMBOL_TO_COLUMN
+            match_code_symbol, CODE_SYMBOL_TO_COLUMN  # ACCD-P2-HOIST-SYMBOLS (module)
         except Exception:
             try:
                 from backend.code_symbol_registry import match_code_symbol, CODE_SYMBOL_TO_COLUMN

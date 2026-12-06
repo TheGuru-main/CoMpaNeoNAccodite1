@@ -122,3 +122,63 @@ def seed_qa_into_grid(grid, *, use_finetuner: bool = True) -> Dict[str, Any]:
         except Exception as e:
             print("[seed_qa] add", e)
     return {"ok": True, "seeded": n, "batch": len(SEED_QA_BATCH)}
+
+def load_qa_jsonl(path) -> list:
+    import json
+    from pathlib import Path as P
+    p = P(path)
+    if not p.is_file():
+        return []
+    out = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except Exception:
+            pass
+    return out
+
+def seed_qa_into_grid(grid, *, use_finetuner: bool = True, jsonl_path: str = None):
+    batch = list(SEED_QA_BATCH)
+    if jsonl_path:
+        batch.extend(load_qa_jsonl(jsonl_path))
+    n = 0
+    ft = None
+    if use_finetuner:
+        try:
+            from training.fine_tuner_and_weight_scalar import FineTunerAndWeightScalar
+            ft = FineTunerAndWeightScalar(memory=grid)
+        except Exception as e:
+            print("[seed_qa] FineTuner skip", e)
+    for item in batch:
+        if not isinstance(item, dict):
+            continue
+        text = qa_to_text(item) if "question" in item else (item.get("text") or "")
+        if not text.strip():
+            continue
+        lang = item.get("lang") or "en"
+        meta = {
+            "domain": item.get("domain"),
+            "source_type": "seed_qa",
+            "training_eligible": True,
+            "sample_weight": float(item.get("weight") or 1.2),
+        }
+        if ft is not None:
+            try:
+                ft.process_user_input(text, lang=lang, metadata=meta, store=True)
+                n += 1
+                continue
+            except Exception:
+                pass
+        try:
+            grid.add_document(text, lang=lang, source="seed:qa", metadata=meta)
+            n += 1
+        except Exception:
+            try:
+                grid.add_document(text)
+                n += 1
+            except Exception as e:
+                print("[seed_qa]", e)
+    return {"ok": True, "seeded": n, "batch": len(batch)}

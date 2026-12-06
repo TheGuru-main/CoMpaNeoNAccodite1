@@ -35,6 +35,32 @@ def _store_blob(
     return f"file://{path}"
 
 
+
+
+# ACCD-WIRE-FT-CELL
+def _accd_ft_cell_summary(*, ns, object_name, text, description, doc_uid, role="", grid=None):
+    try:
+        from training.fine_tuner_and_weight_scalar import FineTunerAndWeightScalar
+        headers = object_name or ""
+        row_vals = (text or description or "")[:4000]
+        summary = f"DBase {doc_uid or object_name} headers={headers} values={row_vals}"
+        if ns in ("sheets", "collabsheet"):
+            summary = f"Sheet {doc_uid or object_name} headers={headers} values={row_vals}"
+        ft = FineTunerAndWeightScalar(memory=grid) if grid is not None else FineTunerAndWeightScalar()
+        return ft.process_user_input(
+            summary,
+            metadata={
+                "ns": ns,
+                "doc_uid": str(doc_uid or ""),
+                "author_role": role or "",
+                "object_name": object_name,
+            },
+            store=True,
+        )
+    except Exception as e:
+        print("[ACCD-FT] cell skip", type(e).__name__, e)
+        return None
+
 def place_ns_object(
     *,
     ns: str,
@@ -180,7 +206,29 @@ def place_ns_object(
         persist_info = {"ok": False, "error": f"{type(_pe).__name__}: {_pe}"}
         print("[ns] persist_owner_grid:", persist_info["error"])
 
+    # ACCD-WIRE-FT-CELL-CALL
+    _ft_out = None
+    try:
+        if ns in ("dbase", "sheets", "collabsheet", "presentations"):
+            _du = None
+            if isinstance(placed, dict):
+                _du = placed.get("doc_uid") or placed.get("doc_id")
+            else:
+                _du = placed
+            _ft_out = _accd_ft_cell_summary(
+                ns=ns,
+                object_name=object_name,
+                text=body,
+                description=description,
+                doc_uid=_du,
+                role="",
+                grid=grid,
+            )
+    except Exception as _fte:
+        print("[ACCD-FT] place call", type(_fte).__name__, _fte)
+
     if isinstance(placed, dict):
+
         placed = dict(placed)
         placed["persist"] = persist_info
         return {

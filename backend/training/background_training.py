@@ -140,6 +140,8 @@ def resolve_training_grid(
 
 
 def _persist_if_instance(grid, owner=None) -> None:
+    # ACCD-WIRE-LORA-CALL: after persist, publish org adapter if weights path exists
+
     """Write background-train results to durable user/org instance only."""
     if grid is None or owner is None:
         return
@@ -151,6 +153,11 @@ def _persist_if_instance(grid, owner=None) -> None:
         from memory.instance_grid import OwnerRef, persist_owner_grid
         persist_owner_grid(OwnerRef(str(kind), str(oid)), grid)
         print(f"[bg-train] persisted instance {kind}:{oid}")
+        # ACCD-WIRE-LORA-AFTER-PERSIST
+        try:
+            _accd_publish_owner_lora(kind, oid, "companion_model.pth", version=1)
+        except Exception as _le:
+            print(f"[bg-train] lora: {type(_le).__name__}: {_le}")
     except Exception as e:
         print(f"[bg-train] persist instance: {type(e).__name__}: {e}")
 
@@ -812,10 +819,12 @@ def train_model(
     # MODEL
     # ----------------------------------------------------------------------
 
+    # ACCD-BG-TRAIN-SEAT-DELEGATE: vocab_size = open embed rows, not len(vocab)
+    _er = int(getattr(build_vocab, "_embed_rows", 0) or 0)
+    if _er < 8:
+        _er = max(len(tokenizer_vocab), 8)
     model = MiniCompanionAI(
-        vocab_size=len(
-            tokenizer_vocab
-        )
+        vocab_size=_er
     )
 
     model.to(device)
@@ -889,11 +898,9 @@ def train_model(
 
             logits = model(x)
 
+            V = logits.size(-1)
             loss = criterion(
-                logits.reshape(
-                    -1,
-                    len(tokenizer_vocab),
-                ),
+                logits.reshape(-1, V),
                 y.reshape(-1),
             )
 
@@ -1004,6 +1011,21 @@ def train_model(
         model.state_dict(),
         "companion_model.pth",
     )
+    # ACCD-WIRE-LORA-AFTER-SAVE
+    try:
+        _owner = None
+        try:
+            from integration import get_state
+            _owner = (get_state() or {}).get("grid_owner")
+        except Exception:
+            pass
+        if _owner and (str(_owner).startswith("org") or str(_owner).startswith("user")):
+            _oid = str(_owner).split(":", 1)[-1]
+            _accd_publish_owner_lora("org", _oid, "companion_model.pth", version=1)
+        elif _owner and isinstance(_owner, dict) and _owner.get("kind") == "org":
+            _accd_publish_owner_lora("org", _owner.get("id"), "companion_model.pth", version=1)
+    except Exception as _le:
+        print("[bg-train] lora after save", type(_le).__name__, _le)
     try:
         from main import load_model_if_exists
         load_model_if_exists()
@@ -1039,6 +1061,8 @@ def train_model(
 # ============================================================================
 
 def run_consolidation_cycle(grid=None) -> dict:
+    # ACCD-WIRE-LORA: after cycle, publish org adapter if path set
+
     """
     One consolidation pass:
       1. Collect MemoryGrid texts (shared grid if available).
@@ -1244,3 +1268,84 @@ def start_background_training(loop=None):
 if __name__ == "__main__":
 
     train_model()
+
+# ACCD-BG-TRAIN-SEAT-DELEGATE
+# Never sequential len(vocab). Always Stage-1 train.py ACCD-TRAIN-SEAT.
+def build_vocab(texts, *args, **kwargs):
+    from training import train as T
+    records = []
+    for text in texts or []:
+        if isinstance(text, dict):
+            records.append(text)
+            continue
+        s = str(text or "")
+        records.append({
+            "text": s,
+            "lang": "en",
+            "tokens": [{"normalized": w, "original": w} for w in s.split()],
+            "source": "background",
+        })
+    if not records:
+        records = [{"text": "pad", "lang": "en", "tokens": [{"normalized": "pad", "original": "pad"}]}]
+    vocab, reverse = T.build_vocab(records)
+    build_vocab._embed_rows = getattr(T.build_vocab, "_embed_rows", None)
+    return vocab, reverse
+
+def encode_texts(texts, vocab, *args, **kwargs):
+    from training import train as T
+    records = []
+    for text in texts or []:
+        if isinstance(text, dict):
+            records.append(text)
+            continue
+        s = str(text or "")
+        records.append({
+            "text": s,
+            "lang": "en",
+            "tokens": [{"normalized": w, "original": w} for w in s.split()],
+            "source": "background",
+        })
+    embed_rows = getattr(build_vocab, "_embed_rows", None) or getattr(T.build_vocab, "_embed_rows", None)
+    return T.encode_records(records, vocab, embed_rows=embed_rows)
+
+print("[ACCD-BG-TRAIN-SEAT-DELEGATE] background build_vocab/encode_texts -> train.py TRAIN-SEAT")
+
+# ACCD-WIRE-LORA-INSTANCE
+def _accd_publish_owner_lora(owner_kind, owner_id, adapter_path, version=1):
+    if str(owner_kind) != "org" or not owner_id or not adapter_path:
+        return None
+    try:
+        from model.lora_cache import publish_instance_adapter
+        return publish_instance_adapter("org", str(owner_id), str(adapter_path), int(version))
+    except Exception as e:
+        print("[lora] publish skip", type(e).__name__, e)
+        return None
+
+
+
+# ACCD-WIRE-LORA-INSTANCE (org + regular user)
+def _accd_publish_owner_lora(owner_kind, owner_id, model_filename, version=1):
+    """Publish instance adapter for org OR user. Does not touch platform base weights."""
+    kind = str(owner_kind or "").strip().lower()
+    if kind not in ("org", "user") or not owner_id:
+        return None
+    path = str(model_filename or "")
+    if not path:
+        return None
+    try:
+        from pathlib import Path as _P
+        if not _P(path).is_file():
+            print("[lora] missing", path)
+            return None
+        from model.lora_cache import publish_instance_adapter
+        meta = publish_instance_adapter(kind, str(owner_id), path, int(version))
+        print("[lora] published", kind, owner_id, meta)
+        return meta
+    except Exception as e:
+        print("[lora] publish skip", type(e).__name__, e)
+        return None
+
+def _accd_publish_owner_lora(owner_kind, owner_id, model_filename, version=1):
+    """Back-compat alias — supports org and user."""
+    return _accd_publish_owner_lora(owner_kind, owner_id, model_filename, version=version)
+

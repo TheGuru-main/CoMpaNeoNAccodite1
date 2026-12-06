@@ -20,9 +20,15 @@ def _model_dir() -> Path:
 def ensure_platform_weights_from_hf() -> Path:
     """Download platform companion weights + vocab from HF into ACCD_MODEL_DIR."""
     dest = _model_dir()
+    # ACCD-P0-WEIGHT-ORDER: int8 → fp16 → pth
     weights_names = [
-        os.environ.get("ACCD_HF_WEIGHTS") or "companion_model_fp16.pth",
-        "companion_model.pth",
+        n for n in (
+            (os.environ.get("ACCD_HF_WEIGHTS") or "").strip() or None,
+            "companion_model_int8.pth",
+            "companion_model_fp16.pth",
+            "companion_model.pth",
+        )
+        if n
     ]
     vocab = os.environ.get("ACCD_HF_VOCAB") or "tokenizer_vocab.json"
     have_w = any((dest / n).is_file() for n in weights_names)
@@ -42,32 +48,64 @@ def ensure_platform_weights_from_hf() -> Path:
 
     need = []
     if not have_w:
-        need.append(weights_names[0])
+        need.extend(weights_names)
     if not have_v:
         need.append(vocab)
+    seen = set()
     for name in need:
+        if name in seen:
+            continue
+        seen.add(name)
         try:
             print("[weights] HF download", name)
             hf_hub_download(repo_id=repo, filename=name, local_dir=str(dest), token=token)
+            if name.endswith(".pth") and (dest / name).is_file():
+                break
         except Exception as e:
             print("[weights] HF fail", name, type(e).__name__, e)
 
-    # normalize fp16 → companion_model.pth alias if needed
-    fp16 = dest / weights_names[0]
+    # alias first available weights file → companion_model.pth for loaders
     classic = dest / "companion_model.pth"
-    if fp16.is_file() and not classic.is_file():
-        try:
-            classic.write_bytes(fp16.read_bytes())
-        except Exception:
-            pass
+    if not classic.is_file():
+        for n in weights_names:
+            src = dest / n
+            if src.is_file() and src.resolve() != classic.resolve():
+                try:
+                    classic.write_bytes(src.read_bytes())
+                except Exception:
+                    pass
+                break
     return dest
 
 
+def ensure_platform_grid_from_hf(dest_dir=None):
+    """Optional platform_grid.pkl from HF (non-fatal)."""
+    try:
+        from huggingface_hub import hf_hub_download
+        repo = (
+            os.environ.get("ACCD_HF_REPO")
+            or os.environ.get("HF_REPO")
+            or "THEGURUINNOVATION/AccoditeSpace-storage"
+        ).strip()
+        token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+        dest = Path(dest_dir) if dest_dir else _model_dir()
+        dest.mkdir(parents=True, exist_ok=True)
+        for name in ("platform_grid.pkl", "seed_grid.pkl"):
+            try:
+                path = hf_hub_download(
+                    repo_id=repo, filename=name, local_dir=str(dest), token=token
+                )
+                os.environ.setdefault("ACCD_GRID_PATH", str(path))
+                print("[weights] HF grid", name, path)
+                return path
+            except Exception as e:
+                print("[weights] grid skip", name, type(e).__name__)
+    except Exception as e:
+        print("[weights] grid HF", type(e).__name__, e)
+    return None
+
+
 def pull_instance_weights_from_b2(kind: str, phone_uid: str) -> Optional[Path]:
-    """
-    Load tenant model into local cache dir for this owner.
-    Returns local dir if at least vocab or weights present after pull.
-    """
     phone_uid = str(phone_uid or "").strip()
     if kind not in ("user", "org") or not phone_uid:
         return None
@@ -86,6 +124,7 @@ def pull_instance_weights_from_b2(kind: str, phone_uid: str) -> Optional[Path]:
     dest.mkdir(parents=True, exist_ok=True)
     for fname in (
         "companion_model.pth",
+        "companion_model_int8.pth",
         "companion_model_fp16.pth",
         "tokenizer_vocab.json",
     ):
@@ -106,7 +145,6 @@ def pull_instance_weights_from_b2(kind: str, phone_uid: str) -> Optional[Path]:
 
 
 def publish_instance_weights_to_b2(kind: str, phone_uid: str, src_dir: Optional[str] = None) -> dict:
-    """Copy platform/local weights into tenant B2 model prefix (snapshot at signup or train)."""
     phone_uid = str(phone_uid or "").strip()
     if kind not in ("user", "org") or not phone_uid:
         return {"ok": False, "reason": "bad owner"}
@@ -120,7 +158,12 @@ def publish_instance_weights_to_b2(kind: str, phone_uid: str, src_dir: Optional[
 
     src = Path(src_dir) if src_dir else _model_dir()
     published = []
-    for fname in ("companion_model.pth", "companion_model_fp16.pth", "tokenizer_vocab.json"):
+    for fname in (
+        "companion_model.pth",
+        "companion_model_int8.pth",
+        "companion_model_fp16.pth",
+        "tokenizer_vocab.json",
+    ):
         f = src / fname
         if not f.is_file():
             continue
@@ -138,19 +181,21 @@ def resolve_weight_dir(
     kind: Optional[str] = None,
     phone_uid: Optional[str] = None,
 ) -> Tuple[Path, str]:
-    """
-    Returns (local_dir, source) source in {instance_b2, platform_hf, platform_local}.
-    """
     if kind in ("user", "org") and phone_uid:
         inst = pull_instance_weights_from_b2(kind, phone_uid)
         if inst is not None and (
             (inst / "companion_model.pth").is_file()
+            or (inst / "companion_model_int8.pth").is_file()
             or (inst / "companion_model_fp16.pth").is_file()
         ):
             return inst, "instance_b2"
 
     ensure_platform_weights_from_hf()
     d = _model_dir()
-    if (d / "companion_model.pth").is_file() or (d / "companion_model_fp16.pth").is_file():
+    if (
+        (d / "companion_model.pth").is_file()
+        or (d / "companion_model_int8.pth").is_file()
+        or (d / "companion_model_fp16.pth").is_file()
+    ):
         return d, "platform_hf_or_local"
     return d, "empty"

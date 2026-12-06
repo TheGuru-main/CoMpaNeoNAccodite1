@@ -1145,10 +1145,24 @@ def build_registry(
         from memory.office_import import import_spreadsheet
         from memory.grid_ns_api import place_ns_object
         parsed = import_spreadsheet(url=url or "", payload_ref=payload_ref or "", filename=filename or "")
+        cells = parsed.get("cells") or {}
+        # ACCD-WIRE-FT-SHEETS-IMPORT: compact cell text for FineTuner
+        sample = []
+        for i, (ck, cv) in enumerate(cells.items()):
+            if i >= 64:
+                break
+            v = cv.get("v") if isinstance(cv, dict) else cv
+            if v is not None and str(v).strip():
+                sample.append(f"{ck}={v}")
+        cell_blob = " ".join(sample)[:3500]
         place = place_ns_object(
             ns="sheets",
             object_name=doc_name,
-            text=f"import {parsed.get('format')} cells={len(parsed.get('cells') or {})}",
+            text=(
+                f"import {parsed.get('format')} cells={len(cells)} "
+                f"rows={parsed.get('n_rows')} cols={parsed.get('n_cols')} "
+                f"{cell_blob}"
+            ),
             description=description,
             media_type="spreadsheet",
             filename=filename,
@@ -1158,9 +1172,21 @@ def build_registry(
             user_phone=user_phone,
             org_phone=org_phone,
             workspace_id=workspace_id,
-            extra={"n_rows": parsed.get("n_rows"), "n_cols": parsed.get("n_cols"), "sheet_names": parsed.get("sheet_names")},
+            extra={
+                "n_rows": parsed.get("n_rows"),
+                "n_cols": parsed.get("n_cols"),
+                "sheet_names": parsed.get("sheet_names"),
+            },
         )
-        return {"ok": True, "parsed": {"format": parsed.get("format"), "cell_count": len(parsed.get("cells") or {}), "sheet_names": parsed.get("sheet_names")}, "place": place}
+        return {
+            "ok": True,
+            "parsed": {
+                "format": parsed.get("format"),
+                "cell_count": len(cells),
+                "sheet_names": parsed.get("sheet_names"),
+            },
+            "place": place,
+        }
 
 
     

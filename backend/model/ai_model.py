@@ -255,6 +255,7 @@ class MiniCompanionAI(nn.Module):
         dropout: float = 0.1,
         n_langs: int = DEFAULT_N_LANGS,
         head_segment_map: Optional[torch.Tensor] = None,
+        n_kv_heads: Optional[int] = None,
     ):
         super().__init__()
         if d_model % n_heads != 0:
@@ -271,9 +272,9 @@ class MiniCompanionAI(nn.Module):
         self.lang_embedding  = nn.Embedding(n_langs, d_model)
         self.dropout_in = nn.Dropout(dropout)
 
-        self.n_kv_heads = n_heads  # default MHA; set env ACCD_N_KV_HEADS later for GQA train
+        self.n_kv_heads = int(n_kv_heads) if n_kv_heads is not None else n_heads
         self.blocks = nn.ModuleList([
-            TransformerBlock(d_model, n_heads, d_ff, dropout, n_kv_heads=None)
+            TransformerBlock(d_model, n_heads, d_ff, dropout, n_kv_heads=n_kv_heads)
             for _ in range(n_layers)
         ])
         self.ln_final = nn.LayerNorm(d_model)

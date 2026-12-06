@@ -467,11 +467,27 @@ def chain_to_row(chain_id: int, embed_rows: int = EMBED_ROWS) -> int:
 # BATCH GENERATOR
 # ============================================================================
 
+
+# ACCD-LANG-IDS-BATCH
+_LANG_TO_ID = {"unk": 0, "en": 1, "yo": 2, "fr": 3, "ha": 4, "ig": 5, "pcm": 6, "code": 7}
+
+def lang_code_to_id(lang: str, n_langs: int = 32) -> int:
+    try:
+        from model.ai_model import DEFAULT_N_LANGS
+        n_langs = int(DEFAULT_N_LANGS)
+    except Exception:
+        pass
+    key = (lang or "en").strip().lower()
+    if key in _LANG_TO_ID:
+        return int(_LANG_TO_ID[key]) % max(n_langs, 1)
+    return (sum(ord(c) for c in key) % max(n_langs - 1, 1)) + 1
+
 def get_batch(
     encoded_docs: List[List[int]],
     batch_size: int,
     seq_len: int,
     vocab: Dict[str, int],
+    lang_ids_docs: Optional[List[int]] = None,
 ):
     """
     Generate random sequential training windows.
@@ -493,14 +509,18 @@ def get_batch(
 
         inputs = []
         targets = []
+        lang_rows = []
 
         for _ in range(
             batch_size
         ):
 
-            doc = random.choice(
-                encoded_docs
-            )
+            di = random.randrange(len(encoded_docs))
+            doc = encoded_docs[di]
+            lid = 1
+            if lang_ids_docs and di < len(lang_ids_docs):
+                lid = int(lang_ids_docs[di])
+
 
             if len(doc) < seq_len + 1:
 
@@ -547,6 +567,7 @@ def get_batch(
             targets.append(
                 chunk[1:]
             )
+            lang_rows.append([lid] * seq_len)
 
         yield (
             torch.tensor(
@@ -555,6 +576,10 @@ def get_batch(
             ),
             torch.tensor(
                 targets,
+                dtype=torch.long,
+            ),
+            torch.tensor(
+                lang_rows,
                 dtype=torch.long,
             ),
         )
@@ -758,6 +783,13 @@ def train(
         f"{len(encoded_docs)} "
         "documents."
     )
+    # ACCD-LANG-IDS-BATCH: one lang id per encoded doc (aligned with records)
+    lang_ids_docs = []
+    for record in records:
+        lang_ids_docs.append(lang_code_to_id(normalize_lang(record.get("lang", "en"))))
+    while len(lang_ids_docs) < len(encoded_docs):
+        lang_ids_docs.append(1)
+
 
     # ----------------------------------------------------------------
     # MODEL
@@ -774,7 +806,24 @@ def train(
     import os as _os_accd
     _os_accd.environ["ACCD_EMBED_ROWS"] = str(embed_rows)  # downstream readers see open size
     print(f"Open-chain table: content_rows={embed_rows} (specials 0000-0004 on special emb only)")
+    _nkv = None
+    try:
+        _nkv = accd_gqa_kv_heads(getattr(MiniCompanionAI, "__init__", None) and 0)
+    except Exception:
+        _nkv = None
+    try:
+        import os as _os_gqa
+        from model.head_router import TOTAL_HEADS as _TH
+        _nkv = accd_gqa_kv_heads(int(_TH))
+    except Exception:
+        try:
+            _nkv = accd_gqa_kv_heads(8)
+        except Exception:
+            _nkv = None
     model = MiniCompanionAI(
+        vocab_size=embed_rows,
+        n_kv_heads=_nkv,
+    ) if "n_kv_heads" in MiniCompanionAI.__init__.__code__.co_varnames else MiniCompanionAI(
         vocab_size=embed_rows,
     )
 
@@ -909,15 +958,21 @@ def train(
             batch_size,
             seq_len,
             vocab,
+            lang_ids_docs=lang_ids_docs,
         )
 
         for step in range(
             steps
         ):
 
-            x, y = next(
+            batch = next(
                 batch_iterator
             )
+            if len(batch) == 3:
+                x, y, lang_ids = batch
+            else:
+                x, y = batch
+                lang_ids = None
 
             x = x.to(
                 device
@@ -926,11 +981,14 @@ def train(
             y = y.to(
                 device
             )
+            if lang_ids is not None:
+                lang_ids = lang_ids.to(device)
 
             optimizer.zero_grad()
 
             logits = model(
-                x
+                x,
+                lang_ids=lang_ids,
             )
 
             # letter-chain: class dim = embedding table (8192), NOT len(vocab)

@@ -2669,17 +2669,28 @@ class FineTunerAndWeightScalar:
 
         try:
 
-            document_id = (
-                self.memory.add_document(
-
+            # ACCD-FT-STORE-META
+            _tp = learning_unit.get("training_parameters") or {}
+            _meta = {
+                "sample_weight": float(_tp.get("sample_weight") or (learning_unit.get("weights") or {}).get("final") or 1.0),
+                "training_eligible": bool(_tp.get("training_eligible", False)),
+                "source_type": source_type,
+                "domain": (learning_unit.get("domain") or {}).get("primary"),
+                "training_parameters": _tp,
+            }
+            try:
+                document_id = self.memory.add_document(
                     text=text,
-
                     lang=lang,
-
-                    source=
-                        source_type,
+                    source=source_type,
+                    metadata=_meta,
                 )
-            )
+            except TypeError:
+                document_id = self.memory.add_document(
+                    text=text,
+                    lang=lang,
+                    source=source_type,
+                )
 
             return {
 

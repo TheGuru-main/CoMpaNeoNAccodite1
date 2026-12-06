@@ -820,6 +820,11 @@ async def send_message_to_room(
             db.add(ai_row)
             db.commit()
             db.refresh(ai_row)
+            # ACCD-WIRE-FT-AI-REPLY-CALL
+            try:
+                _accd_ft_ai_reply(content, room_id=room_id, role="ai", meta={"message_id": str(ai_row.id)})
+            except Exception:
+                pass
             ai_msg_id = str(ai_row.id)
         except Exception as e:
             print(f"[rooms] ai persist failed: {e}")
@@ -1722,4 +1727,20 @@ print("[ACCD] post_ai_message + send resolve public room_id")
 # Stream server: agent.stream_persist.persist_stream_ai_reply
 # Client fallback: POST /rooms/{id}/messages/ai -> same ORM shape
 # Do not add parallel insert helpers.
+
+# ACCD-WIRE-FT-AI-REPLY
+def _accd_ft_ai_reply(text: str, *, room_id=None, role=None, grid=None, meta=None):
+    try:
+        from training.fine_tuner_and_weight_scalar import FineTunerAndWeightScalar
+        ft = FineTunerAndWeightScalar(memory=grid) if grid is not None else FineTunerAndWeightScalar()
+        md = dict(meta or {})
+        if room_id is not None:
+            md["room_id"] = str(room_id)
+        if role is not None:
+            md["role"] = str(role)
+        return ft.process_ai_response(str(text or ""), metadata=md, store=True)
+    except Exception as e:
+        print("[ACCD-FT] ai reply skip", type(e).__name__, e)
+        return None
+
 

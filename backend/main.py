@@ -225,6 +225,26 @@ def load_model_if_exists():
                     if isinstance(v, int)
                 }
         print(f"[ACCD] vocab loaded from {vocab_path} size={len(tokenizer_vocab)}")
+
+        # ACCD-P0-SEAT-META restore TRAIN-SEAT maps for encode parity
+        try:
+            _sm = data.get("seat_meta") if isinstance(data, dict) else None
+            if _sm:
+                try:
+                    from training import train as _T
+                    if hasattr(_T, "build_vocab"):
+                        if _sm.get("logical_to_row") is not None:
+                            _T.build_vocab._logical_to_row = _sm["logical_to_row"]
+                        if _sm.get("bound") is not None:
+                            _T.build_vocab._bound = _sm["bound"]
+                        if _sm.get("known") is not None:
+                            _T.build_vocab._known = set(_sm["known"]) if not isinstance(_sm["known"], set) else _sm["known"]
+                        print("[ACCD] seat_meta restored", len(getattr(_T.build_vocab, "_bound", {}) or {}))
+                except Exception as _se:
+                    print("[ACCD] seat_meta restore skip", _se)
+        except Exception:
+            pass
+
     else:
         tokenizer_vocab = {"0000": 0, "0001": 1, "0002": 2, "0003": 3, "0004": 4}
         reverse_vocab = {0: "0000", 1: "0001", 2: "0002", 3: "0003", 4: "0004"}
@@ -257,36 +277,105 @@ def load_model_if_exists():
             if not vocab_size:
                 raise RuntimeError("no token_embedding in checkpoint")
 
+            # ACCD-P0-CPU-SAFE-LOAD: geometry from checkpoint, not env defaults
             d_model = int(os.environ.get("ACCD_D_MODEL") or d_model_ck or 32)
-            n_heads = int(os.environ.get("ACCD_N_HEADS") or "4")
-            n_layers = int(os.environ.get("ACCD_N_LAYERS") or "2")
-            d_ff = int(os.environ.get("ACCD_D_FF") or "128")
-            # head_dim must be even for RoPE
+            d_ff = int(os.environ.get("ACCD_D_FF") or 0) or None
+            n_layers = int(os.environ.get("ACCD_N_LAYERS") or 0) or None
+            n_heads = int(os.environ.get("ACCD_N_HEADS") or 0) or None
+            n_kv_heads = None
+            try:
+                if "blocks.0.ff.0.weight" in state:
+                    d_ff = int(state["blocks.0.ff.0.weight"].shape[0])
+                layer_ids = set()
+                for k in state:
+                    if k.startswith("blocks.") and k.split(".")[1].isdigit():
+                        layer_ids.add(int(k.split(".")[1]))
+                if layer_ids:
+                    n_layers = max(layer_ids) + 1
+                if "head_segment_map" in state and hasattr(state["head_segment_map"], "numel"):
+                    n_heads = int(state["head_segment_map"].numel())
+                # GQA: k_linear out = n_kv_heads * head_dim
+                if "blocks.0.attn.k_linear.weight" in state and d_model:
+                    k_out = int(state["blocks.0.attn.k_linear.weight"].shape[0])
+                    # infer after n_heads known
+            except Exception as _g:
+                print("[ACCD] geometry infer partial", _g)
+            if not n_layers:
+                n_layers = 2
+            if not d_ff:
+                d_ff = 128
+            if not n_heads:
+                if d_model == 2800:
+                    try:
+                        from model.head_router import TOTAL_HEADS
+                        n_heads = int(TOTAL_HEADS)
+                    except Exception:
+                        n_heads = 4
+                elif d_model % 20 == 0 and (d_model // 20) % 2 == 0:
+                    n_heads = d_model // 20
+                else:
+                    n_heads = 4
             if d_model % n_heads != 0 or (d_model // n_heads) % 2 != 0:
-                n_heads = 4 if d_model % 4 == 0 else 2
+                for cand in (n_heads, 4, 2, 8, 16):
+                    if cand and d_model % cand == 0 and (d_model // cand) % 2 == 0:
+                        n_heads = cand
+                        break
+            try:
+                if "blocks.0.attn.k_linear.weight" in state:
+                    k_out = int(state["blocks.0.attn.k_linear.weight"].shape[0])
+                    head_dim = d_model // n_heads
+                    if head_dim > 0 and k_out % head_dim == 0:
+                        n_kv_heads = k_out // head_dim
+            except Exception:
+                n_kv_heads = None
+            if os.environ.get("ACCD_LOW_RAM", "0") in ("1", "true", "True") or str(device) == "cpu":
+                try:
+                    import torch as _t
+                    _t.set_num_threads(int(os.environ.get("ACCD_TORCH_THREADS", "1")))
+                except Exception:
+                    pass
+            # CPU: cast fp16 weights to float32 before load
+            if str(device) == "cpu" and isinstance(state, dict):
+                for _k, _v in list(state.items()):
+                    if hasattr(_v, "dtype") and str(_v.dtype) == "torch.float16":
+                        state[_k] = _v.float()
             print(
                 f"[ACCD] building MiniCompanionAI vocab={vocab_size} "
-                f"d_model={d_model} heads={n_heads} layers={n_layers} d_ff={d_ff}"
+                f"d_model={d_model} heads={n_heads} kv={n_kv_heads} layers={n_layers} d_ff={d_ff}"
             )
-            model = MiniCompanionAI(
-                vocab_size=vocab_size,
-                d_model=d_model,
-                n_heads=n_heads,
-                n_layers=n_layers,
-                d_ff=d_ff,
-            )
+            _kw = dict(vocab_size=vocab_size, d_model=d_model, n_heads=n_heads, n_layers=n_layers, d_ff=d_ff)
+            try:
+                import inspect
+                if "n_kv_heads" in inspect.signature(MiniCompanionAI.__init__).parameters:
+                    _kw["n_kv_heads"] = n_kv_heads
+            except Exception:
+                pass
+            model = MiniCompanionAI(**_kw)
             missing, unexpected = model.load_state_dict(state, strict=False)
             if missing:
                 print("[ACCD] load missing keys sample", list(missing)[:5])
             if unexpected:
                 print("[ACCD] load unexpected keys sample", list(unexpected)[:5])
             model.to(device)
-            if os.environ.get("ACCD_MODEL_HALF", "0") in ("1", "true", "True"):
+            if os.environ.get("ACCD_MODEL_HALF", "0") in ("1", "true", "True") and str(device) != "cpu":
                 try:
                     model = model.half()
                 except Exception as _h:
                     print("[ACCD] half skip", _h)
             model.eval()
+            # ACCD-P0: dynamic INT8 on CPU / low RAM when not already int8 checkpoint
+            if (
+                str(device) == "cpu"
+                or os.environ.get("ACCD_LOW_RAM", "0") in ("1", "true", "True")
+            ) and os.environ.get("ACCD_CPU_INT8", "1") in ("1", "true", "True"):
+                try:
+                    import torch as _tq
+                    model = _tq.ao.quantization.quantize_dynamic(
+                        model, { _tq.nn.Linear }, dtype=_tq.qint8
+                    )
+                    print("[ACCD] CPU dynamic int8 applied")
+                except Exception as _q:
+                    print("[ACCD] int8 quant skip", type(_q).__name__, _q)
             # expose for encode (open-chain size, not 8192)
             os.environ["ACCD_EMBED_ROWS"] = str(vocab_size)
             print(

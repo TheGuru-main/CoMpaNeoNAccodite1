@@ -1743,4 +1743,9 @@ def _accd_ft_ai_reply(text: str, *, room_id=None, role=None, grid=None, meta=Non
         print("[ACCD-FT] ai reply skip", type(e).__name__, e)
         return None
 
-
+# ACCD-POST-AI-AUTHORITY: last post_ai_message in module is canonical
+try:
+    _accd_post_ai_canonical = post_ai_message
+except NameError:
+    _accd_post_ai_canonical = None
+print("[ACCD] rooms post_ai authority bound")

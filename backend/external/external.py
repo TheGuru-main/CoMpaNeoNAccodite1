@@ -1601,3 +1601,69 @@ if __name__ == "__main__":
                 "configured"
             ),
         )
+
+
+# ACCD-GURU-CORE-REPOS — product codebases for seed + breakdown
+GURU_CORE_REPOS = [
+    "https://github.com/TheGuru-main/lominii",
+    "https://github.com/TheGuru-main/shop-near-me",
+    "https://github.com/TheGuru-main/Hi-Mate-Messenger",
+    "https://github.com/TheGuru-main/GURUINNOVATIONS",
+    "https://github.com/TheGuru-main/CoMpaNeoNAccodite1",
+]
+
+def guru_core_repo_urls():
+    return list(GURU_CORE_REPOS)
+
+def fetch_guru_core_repo_docs(*, max_files_per_repo: int = 200, max_file_bytes: int = 120000):
+    """
+    Clone/read GURU_CORE_REPOS and return normalize_document-shaped dicts (sync).
+    Used by seed_crawler code domain + training seed.
+    """
+    import subprocess, tempfile, os
+    from pathlib import Path as P
+    docs = []
+    CODE_EXT = {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".css", ".html", ".sql", ".sh", ".md", ".json"}
+    SKIP = {".git", "node_modules", "dist", "build", "__pycache__", "venv", ".venv", ".next"}
+    root = P(os.environ.get("ACCD_SEED_REPOS_DIR") or (tempfile.gettempdir() + "/accd_guru_repos"))
+    root.mkdir(parents=True, exist_ok=True)
+    for url in GURU_CORE_REPOS:
+        name = url.rstrip("/").split("/")[-1]
+        dest = root / name
+        if not (dest / ".git").exists():
+            subprocess.run(["git", "clone", "--depth", "1", url + ("" if url.endswith(".git") else ".git"), str(dest)], check=False)
+        if not dest.is_dir():
+            continue
+        n = 0
+        for fp in dest.rglob("*"):
+            if n >= max_files_per_repo:
+                break
+            if not fp.is_file() or any(s in fp.parts for s in SKIP):
+                continue
+            if fp.suffix.lower() not in CODE_EXT:
+                continue
+            try:
+                if fp.stat().st_size > max_file_bytes or fp.stat().st_size < 20:
+                    continue
+                text = fp.read_text(encoding="utf-8", errors="replace")
+            except Exception:
+                continue
+            rel = str(fp.relative_to(dest))
+            body = f"REPO {name} FILE {rel}\n{text[:8000]}"
+            try:
+                doc = normalize_document(
+                    source=f"github:{name}",
+                    source_type="repository",
+                    content=body,
+                    title=f"{name}/{rel}",
+                    url=f"{url}/blob/main/{rel}",
+                    external_id=f"{name}:{rel}",
+                    metadata={"repo": name, "path": rel, "guru_core": True},
+                )
+            except Exception:
+                doc = {"source": f"github:{name}", "content": body, "title": f"{name}/{rel}", "metadata": {"guru_core": True}}
+            docs.append(doc)
+            n += 1
+        print("[guru-core]", name, "files", n)
+    return {"documents": docs, "count": len(docs)}
+

@@ -24,6 +24,8 @@ except ImportError:
 # DOMAIN PLAN + QUERIES
 # ============================================================================
 DOMAIN_PLAN = [
+    ("guru_core", 50),  # ACCD-GURU-CORE-SEED product repos
+
     # ====================== CORE CODE (Heavy) ======================
     ("code", 100),
     ("gsp", 100),
@@ -744,6 +746,8 @@ def _fetch_video_knowledge(
 
 
 def _fetch_code(query: str) -> List[str]:
+    # ACCD-GURU-CORE-SEED merge
+    core = _fetch_guru_core(query)
     r = _call_adapter("fetch_github_ebooks", query=query)
     out = _normalize(r)
     out.extend(_fetch_video_knowledge(query, "code"))
@@ -958,6 +962,7 @@ def _local_fallback(domain: str, query: str) -> list:
     return [texts[i], f"Query context ({domain}): {query}"]
 
 DISPATCH = {
+    "guru_core":  _fetch_guru_core,
     "code":       _fetch_code,
     "language":   _fetch_language,
     "knowledge":  _fetch_knowledge,
@@ -1388,3 +1393,31 @@ def seed_crawl(
 # Backwards-compatible alias for the older autostart call
 def seed_crawl_legacy(*args, **kwargs):
     return seed_crawl(*args, **kwargs)
+
+
+# ACCD-GURU-CORE-SEED
+def _fetch_guru_core(query: str = "") -> list:
+    try:
+        from external.external import fetch_guru_core_repo_docs
+    except Exception:
+        try:
+            from external import fetch_guru_core_repo_docs
+        except Exception as e:
+            print("[seed] guru core import", e)
+            return []
+    try:
+        out = fetch_guru_core_repo_docs()
+        docs = (out or {}).get("documents") or []
+        texts = []
+        for d in docs:
+            if isinstance(d, dict):
+                c = d.get("content") or d.get("text") or ""
+                if c:
+                    texts.append(c)
+            elif isinstance(d, str):
+                texts.append(d)
+        return texts
+    except Exception as e:
+        print("[seed] guru core", e)
+        return []
+

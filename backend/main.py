@@ -814,6 +814,16 @@ async def signup(req: SignupRequest):
             grid_info = {"ok": True, "path": str(gp), "owner": owner.key}
             print(f"[ACCD-SIGNUP] instance grid ready {owner.key} -> {gp}")
             try:
+                from memory.b2_grid_layout import publish_instance_grid_file
+                from pathlib import Path as _P
+                _gpp = str(gp)
+                if _P(_gpp).is_file():
+                    _bg = publish_instance_grid_file("user", _pu, _gpp)
+                    grid_info["b2_grid"] = _bg
+                    print("[ACCD-SIGNUP] b2 grid", _bg)
+            except Exception as _bgerr:
+                print("[ACCD-SIGNUP] b2 grid", type(_bgerr).__name__, _bgerr)
+            try:
                 from model.weight_resolve import ensure_platform_weights_from_hf, publish_instance_weights_to_b2
                 ensure_platform_weights_from_hf()
                 _pw = publish_instance_weights_to_b2("user", _pu)
@@ -1211,6 +1221,41 @@ async def login(req: LoginRequest):
         except Exception:
             pass
 
+        # ACCD-LOGIN-INSTANCE: load signup instance (grid + vocab/weights) from B2/local
+        instance_info = {"ok": False}
+        try:
+            from memory.instance_grid import load_instance_for_login
+            from memory.owner_identity import phone_uid
+            org_phone = ""
+            try:
+                from db_models import Organization, OrganizationMembership as _OM2
+                mems = db.query(_OM2).filter(
+                    _OM2.user_id == user.id,
+                    _OM2.credential_active.is_(True),
+                ).all()
+                if mems:
+                    org = db.query(Organization).filter(Organization.id == mems[0].organization_id).first()
+                    if org is not None:
+                        org_phone = phone_uid(getattr(org, "phone", None) or "") or (org.phone or "")
+            except Exception as _oe:
+                print("[login] org resolve", type(_oe).__name__, _oe)
+            instance_info = load_instance_for_login(
+                phone=user.phone or "",
+                org_phone=org_phone,
+                account_type=getattr(user, "account_type", "") or "",
+            )
+            # Prefer instance weight dir for this process when present
+            try:
+                wd = instance_info.get("weight_dir")
+                if wd:
+                    os.environ["ACCD_MODEL_DIR"] = str(wd)
+            except Exception:
+                pass
+            print("[ACCD-LOGIN-INSTANCE]", instance_info)
+        except Exception as _li:
+            instance_info = {"ok": False, "error": f"{type(_li).__name__}: {_li}"}
+            print("[ACCD-LOGIN-INSTANCE]", instance_info)
+
         token = create_access_token(str(user.id))
         return {
             "access_token": token,
@@ -1218,7 +1263,9 @@ async def login(req: LoginRequest):
                 "id": str(user.id),
                 "full_name": user.full_name,
                 "start_row": user.start_row,
+                "phone": getattr(user, "phone", None),
             },
+            "instance": instance_info,
         }
     finally:
         db.close()

@@ -1006,7 +1006,7 @@ print(
 print("[ACCD-STREAM-R2-TEXT] encode clamp + decode")
 
 # ACCD-ENCODE-FINAL-STABLE — sole runtime encode/decode for stream
-def encode_prompt(text, vocab, lang="en"):
+def encode_prompt_DEAD_0(text, vocab, lang="en"):
     try:
         from tokenizer import tokenize, normalize_lang as _nl
         lang = _nl(lang or "en")

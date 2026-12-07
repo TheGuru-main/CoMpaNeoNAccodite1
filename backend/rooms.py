@@ -493,13 +493,8 @@ async def list_messages(
 
 @router.post("/{room_id}/messages/ai")
 async def post_ai_message(room_id: str, request: Request, body: dict = None):
-    # ACCD-A3-AI-PERSIST-ORM: always Message ORM role=ai (same as stream path)
-    if False:  # kept for signature; real work below or via route rebind
-        pass
-    try:
-        return await _accd_post_ai_message_fixed(room_id, request, body)
-    except NameError:
-        pass
+    # ACCD-M1-POST-AI-FORWARD: only canonical fixed path
+    return await _accd_post_ai_message_fixed(room_id, request, body)
     # fall through to legacy only if fixed missing
     """
     Persist streamed AI reply so history survives leave/re-enter.
@@ -1749,3 +1744,5 @@ try:
 except NameError:
     _accd_post_ai_canonical = None
 print("[ACCD] rooms post_ai authority bound")
+# ACCD-M1-POST-AI-AUTHORITY
+print('[ACCD-M1] post_ai forward + FT bound')

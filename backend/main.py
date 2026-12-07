@@ -204,7 +204,11 @@ def load_model_if_exists():
     global model, tokenizer_vocab, reverse_vocab
 
     vocab_path = _find_model_asset("tokenizer_vocab.json")
-    weights_path = _find_model_asset("companion_model.pth")
+    weights_path = (
+            _find_model_asset("companion_model_int8.pth")
+            or _find_model_asset("companion_model_fp16.pth")
+            or _find_model_asset("companion_model.pth")
+        )  # ACCD-M6-INT8-PATH
     if not os.path.isfile(weights_path):
         weights_path = _find_model_asset(
             os.environ.get("ACCD_HF_WEIGHTS") or "companion_model_fp16.pth"
@@ -225,6 +229,24 @@ def load_model_if_exists():
                     if isinstance(v, int)
                 }
         print(f"[ACCD] vocab loaded from {vocab_path} size={len(tokenizer_vocab)}")
+        # ACCD-M6-SEAT-META-RESTORE
+        try:
+            _sm = data.get("seat_meta") if isinstance(data, dict) else None
+            if _sm:
+                tokenizer_vocab["_seat_meta"] = _sm
+                try:
+                    from training import train as _T
+                    if hasattr(_T, "build_vocab"):
+                        _T.build_vocab._logical_to_row = dict(_sm.get("logical_to_row") or {})
+                        _T.build_vocab._bound = dict(_sm.get("bound") or {})
+                        _T.build_vocab._known = set(_sm.get("known") or [])
+                        if _sm.get("embed_rows"):
+                            _T.build_vocab._embed_rows = int(_sm["embed_rows"])
+                except Exception as _se:
+                    print("[ACCD] seat_meta train bind", type(_se).__name__, _se)
+                print("[ACCD] seat_meta restored keys", list(_sm.keys()) if isinstance(_sm, dict) else type(_sm))
+        except Exception as _sme:
+            print("[ACCD] seat_meta restore skip", type(_sme).__name__, _sme)
 
         # ACCD-P0-SEAT-META restore TRAIN-SEAT maps for encode parity
         try:

@@ -1167,6 +1167,18 @@ def train(
         print("[train] load_model_if_exists skipped:", type(_e).__name__, _e)
 
 
+
+    # ACCD-M5-SEAT-META
+    try:
+        metadata["seat_meta"] = {
+            "logical_to_row": dict(getattr(build_vocab, "_logical_to_row", {}) or {}),
+            "bound": dict(getattr(build_vocab, "_bound", {}) or {}),
+            "known": sorted(list(getattr(build_vocab, "_known", set()) or [])),
+            "embed_rows": getattr(build_vocab, "_embed_rows", None),
+        }
+    except Exception as _sm:
+        print("[train] seat_meta", _sm)
+
     with open(
         save_vocab,
         "w",
@@ -2173,3 +2185,6 @@ def accd_gqa_kv_heads(n_heads: int):
     except Exception:
         pass
     return None
+
+# ACCD-M5-NO-FT-ROOT
+# Stage 1 train() must not call FineTunerAndWeightScalar. Stage 2 = background only.

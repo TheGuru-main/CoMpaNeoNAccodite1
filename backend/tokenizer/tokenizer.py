@@ -2874,7 +2874,7 @@ print(
 
 
 
-def identity_stream(token: str, lang: str = "en") -> list:
+def identity_stream_DEAD(token: str, lang: str = "en") -> list:
     """Stub until FORCE rebind; letter/digit/symbol via face helpers when available."""
     raw = str(token or "")
     if not raw:

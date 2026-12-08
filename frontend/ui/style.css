@@ -2904,3 +2904,20 @@ body.codespace-active header.app-header {
   color: var(--accd-codespace-ink) !important;
   border-color: var(--accd-codespace-border) !important;
 }
+
+/* ACCD-CHROME-2-SIZE */
+#homeHub .btn, #homeActions .btn, #homeToolsMenu .btn, .home-hub .btn {
+  font-size: 0.75rem !important;
+  padding: 0.28rem 0.55rem !important;
+  min-height: 0 !important;
+  border-radius: 8px !important;
+}
+#homeToolsMenu #btnHomeTools { font-size: 0.75rem !important; padding: 0.28rem 0.5rem !important; }
+.accd-sector-btn, button[data-ns="dbase"], button[data-ns="sheets"],
+button[data-ns="collabsheet"], button[data-ns="presentations"], button[data-ns="pres"] {
+  font-size: 0.72rem !important;
+  padding: 0.25rem 0.5rem !important;
+  min-height: 0 !important;
+}
+#inputArea .btn-voice-call, #inputArea .btn-video-call,
+#inputArea #btnVoiceCall, #inputArea #btnVideoCall { display: none !important; }

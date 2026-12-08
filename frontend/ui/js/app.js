@@ -5492,7 +5492,7 @@ document.addEventListener("click", function (ev) {
     if (hub && !document.getElementById("homeToolsMenu")) {
       var wrap = document.createElement("div");
       wrap.id = "homeToolsMenu";
-      wrap.innerHTML = '<button type="button" class="btn" id="btnHomeTools">Tools ▾</button><div id="homeToolsDrop" style="display:none;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:6px;position:absolute;z-index:80"><button type="button" class="btn" data-t="pdf">PDF</button><button type="button" class="btn" data-t="zip">ZIP</button><button type="button" class="btn" data-t="excel">Excel</button><button type="button" class="btn" data-t="sheet">Sheet</button></div>';
+      wrap.innerHTML = '<button type="button" class="btn" id="btnHomeTools">Tools ▾</button><div id="homeToolsDrop" style="display:none;background:#0f172a;border:1px solid #334155;border-radius:8px;padding:6px;position:absolute;z-index:80"><button type="button" class="btn" data-t="pdf">PDF</button><button type="button" class="btn" data-t="zip">ZIP</button><button type="button" class="btn" data-t="sheet">Sheet</button></div>';
       wrap.style.cssText = "position:relative;display:inline-block;margin:4px;";
       hub.appendChild(wrap);
       var drop = wrap.querySelector("#homeToolsDrop");
@@ -5507,7 +5507,6 @@ document.addEventListener("click", function (ev) {
             if (window.acdOpenCodespace) window.acdOpenCodespace();
             alert(k.toUpperCase() + ": ask @AI (doc.pdf.create / archive.zip.create) or use codespace");
           }
-          if (k === "excel" && window.acdOpenExcel) window.acdOpenExcel();
           if (k === "sheet" && window.acdOpenSheet) window.acdOpenSheet();
         };
       });
@@ -7031,4 +7030,30 @@ function accdApplyAccountTheme(me) {
   }
 }
 window.accdApplyAccountTheme = accdApplyAccountTheme;
-
+// ACCD-CHROME-2-CALL: voice/video only in room header — not in input/composer
+(function () {
+  function moveCallsToHeader() {
+    try {
+      var ia = document.getElementById("inputArea");
+      var header = document.querySelector(".room-header, #roomHeader, .workspace-header, header.app-header");
+      ["btnVoiceCall", "btnVideoCall"].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        if (ia && ia.contains(el)) {
+          if (header) header.appendChild(el);
+          else el.style.display = "none";
+        }
+      });
+      if (ia) {
+        ia.querySelectorAll("[data-action=voice-call],[data-action=video-call],.btn-voice-call,.btn-video-call").forEach(function (n) {
+          if (header) header.appendChild(n);
+          else n.style.display = "none";
+        });
+      }
+    } catch (e) { console.warn("[ACCD-CHROME-2-CALL]", e); }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", moveCallsToHeader);
+  else moveCallsToHeader();
+  setTimeout(moveCallsToHeader, 400);
+  setTimeout(moveCallsToHeader, 1200);
+})();

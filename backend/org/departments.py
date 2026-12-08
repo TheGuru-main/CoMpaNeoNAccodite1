@@ -8,8 +8,12 @@ def create_department_room(*, session, organization_id,
     try:
         from db.models_org import Workspace, WorkspaceMember
     except ImportError:
-        from models import Workspace
-        WorkspaceMember = None
+        try:
+            from db_models import Workspace
+            WorkspaceMember = None
+        except ImportError:
+            from db_models import Workspace as Workspace
+            WorkspaceMember = None
 
     existing = (
         session.query(Workspace)

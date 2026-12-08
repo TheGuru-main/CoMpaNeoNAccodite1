@@ -279,3 +279,25 @@ def load_instance_for_login(*, phone: str, org_phone: str = "", account_type: st
     except Exception as e:
         print("[login] weights", type(e).__name__, e)
     return out
+
+# ACCD-OWNER-REF — API expected by main signup/org_create
+class OwnerRef:
+    def __init__(self, kind: str, owner_id: str):
+        self.kind = "org" if str(kind) == "org" else "user"
+        self.id = str(owner_id or "").strip()
+        self.key = f"{self.kind}:{self.id}"
+
+def grid_path(owner) -> Path:
+    if isinstance(owner, OwnerRef):
+        return instance_path(owner.key)
+    return instance_path(str(owner))
+
+def create_instance_grid(owner, platform_version: int = 1, allow_empty_if_no_platform: bool = True):
+    """Platform snapshot -> instance grid on disk. Returns path."""
+    if not isinstance(owner, OwnerRef):
+        owner = OwnerRef("user", str(owner))
+    key = owner.key
+    g = load_instance_grid(key, create_if_missing=True)
+    path = save_instance_grid(key, g)
+    print("[instance_grid] create", key, "->", path, "docs", len(getattr(g, "documents", {}) or {}))
+    return Path(path)

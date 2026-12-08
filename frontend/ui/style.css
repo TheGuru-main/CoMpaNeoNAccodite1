@@ -2824,3 +2824,83 @@ body:not(.logged-in) .bottom-nav-fixed { display: none !important; }
 .accd-hitl-schedule, .accd-hitl-assign {
   font-size: 0.9rem; margin: 0.35rem 0; opacity: 0.95;
 }
+
+
+/* ============================================================
+   ACCD-THEME-1: account bg · sector colors · codespace ash/smoke
+   Org admin path keeps neon blue. Regular = livelier warm base.
+   ============================================================ */
+:root {
+  --accd-sector-dbase: #2dd4bf;
+  --accd-sector-sheets: #a78bfa;
+  --accd-sector-collab: #f472b6;
+  --accd-sector-pres: #fbbf24;
+  --accd-codespace-bg: #e8e9ec;
+  --accd-codespace-panel: #f4f5f7;
+  --accd-codespace-ink: #1e293b;
+  --accd-codespace-muted: #64748b;
+  --accd-codespace-border: #cbd5e1;
+}
+
+/* Regular / personal — livelier (not neon shell) */
+body.accd-acct-regular,
+body.accd-acct-personal {
+  --bg: #3d2a4a;
+  --bg-2: #5b3d6b;
+  --panel: rgba(45, 28, 58, 0.82);
+  background: linear-gradient(160deg, #2a1838 0%, #4a3060 42%, #c4784a 78%, #e8b86d 100%) fixed !important;
+}
+
+/* Org member (non-admin) — cooler lively, not full neon */
+body.accd-acct-org {
+  --bg: #1e293b;
+  --bg-2: #334155;
+  background: linear-gradient(155deg, #0f172a 0%, #1e3a5f 45%, #2d6a6a 100%) fixed !important;
+}
+
+/* Org admin / ceo path — neon blue (unchanged intent) */
+body.accd-acct-org-admin {
+  --bg: #0c1220;
+  --bg-2: #152238;
+  background: linear-gradient(347deg, #0b1220 0%, #132038 40%, #1a3a6e 72%, #4f8cff 120%) fixed !important;
+}
+
+body.accd-acct-org-admin {
+  --neon-blue: #4f8cff;
+  --neon-blue-bright: #7aabff;
+  --neon-blue-glow: rgba(79, 140, 255, 0.4);
+}
+
+/* Sector chips / buttons */
+.accd-sector-btn[data-ns="dbase"],
+button[data-ns="dbase"] { border-color: var(--accd-sector-dbase) !important; color: var(--accd-sector-dbase); }
+.accd-sector-btn[data-ns="sheets"],
+button[data-ns="sheets"] { border-color: var(--accd-sector-sheets) !important; color: var(--accd-sector-sheets); }
+.accd-sector-btn[data-ns="collabsheet"],
+button[data-ns="collabsheet"] { border-color: var(--accd-sector-collab) !important; color: var(--accd-sector-collab); }
+.accd-sector-btn[data-ns="presentations"],
+button[data-ns="presentations"],
+.accd-sector-btn[data-ns="pres"] { border-color: var(--accd-sector-pres) !important; color: var(--accd-sector-pres); }
+
+/* Codespace — ash + white smoke (overrides blue while active) */
+body.codespace-active,
+body.accd-codespace {
+  background: var(--accd-codespace-bg) !important;
+  color: var(--accd-codespace-ink) !important;
+}
+body.codespace-active .codespace-panel,
+body.accd-codespace .codespace-panel,
+body.codespace-active #codespaceRoot,
+body.accd-codespace #codespaceRoot,
+body.codespace-active .monaco-editor,
+body.codespace-active .panel-codespace {
+  background: var(--accd-codespace-panel) !important;
+  color: var(--accd-codespace-ink) !important;
+  border-color: var(--accd-codespace-border) !important;
+}
+body.codespace-active .bottom-nav,
+body.codespace-active header.app-header {
+  background: #f1f5f9 !important;
+  color: var(--accd-codespace-ink) !important;
+  border-color: var(--accd-codespace-border) !important;
+}

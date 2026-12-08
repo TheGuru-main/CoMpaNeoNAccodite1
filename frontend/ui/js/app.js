@@ -797,6 +797,7 @@ async function loadMe() {
         currentUserRole = me.primary_role || 'owner';
         isAdmin = !!me.is_admin;
         hasOrg = !!me.has_org;
+        try { if (typeof accdApplyAccountTheme === 'function') accdApplyAccountTheme(me); } catch (_t) {}
         currentUser = Object.assign({}, currentUser || {}, me.user, {
             role: currentUserRole,
             orgs: me.orgs || [],
@@ -7002,4 +7003,32 @@ console.log('[ACCD-DEDUPE-STREAM-FINAL]');
   }
   console.log("[ACCD-HITL-FRAME] wired");
 })();
+
+// ACCD-THEME-1: body class from account / org admin
+function accdApplyAccountTheme(me) {
+  try {
+    var b = document.body;
+    if (!b) return;
+    b.classList.remove("accd-acct-regular", "accd-acct-personal", "accd-acct-org", "accd-acct-org-admin");
+    me = me || {};
+    var user = me.user || me || {};
+    var acct = String(user.account_type || me.account_type || "regular").toLowerCase();
+    var isAdmin = !!(me.is_admin || window.isAdmin);
+    var hasOrg = !!(me.has_org || window.hasOrg);
+    var role = String(me.primary_role || window.currentUserRole || "").toLowerCase();
+    var orgAdmin = isAdmin || role === "ceo" || role === "c_suite" || role === "hr" || role === "dept_head";
+    if (hasOrg && orgAdmin) {
+      b.classList.add("accd-acct-org-admin");
+    } else if (hasOrg) {
+      b.classList.add("accd-acct-org");
+    } else if (acct === "admin") {
+      b.classList.add("accd-acct-org-admin");
+    } else {
+      b.classList.add("accd-acct-regular");
+    }
+  } catch (e) {
+    console.warn("[ACCD-THEME-1]", e);
+  }
+}
+window.accdApplyAccountTheme = accdApplyAccountTheme;
 

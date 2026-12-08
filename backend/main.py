@@ -534,8 +534,8 @@ def encode_text(text: str, lang: str = "en") -> List[int]:
 def decode_ids(ids: List[int]) -> str:
     return ' '.join([reverse_vocab.get(i, '<unk>') for i in ids if i not in {0,2,3}])
 
-def get_context_from_memory(query: str) -> str:
-    # ACCD-SHARED-GRID: never invent empty grid for retrieval
+def get_context_from_memory_LEGACY_UNUSED(query: str) -> str:
+    # ACCD-A10-DEAD: was shared-grid; do not call: never invent empty grid for retrieval
     """
     Central retrieval before generate / stream:
     shared MemoryGrid → GridCrawler root → context text.
@@ -1155,11 +1155,17 @@ async def org_join(req: OrgJoinRequest):
         db.add(worker_user)
         db.flush()
 
+        from org.live_roles import enabled_role_keys
+        _role = str(getattr(req, "role", None) or "member").strip().lower() or "member"
+        _allowed = set(enabled_role_keys(org)) or {"member"}
+        if _role not in _allowed:
+            raise HTTPException(400, f"role not enabled for this org: {_role}")
         membership = OrganizationMembership(
             id=_uuid.uuid4(),
             user_id=worker_user.id,
             organization_id=org.id,
-            role=req.role or "member",
+            role=_role,
+
             department=req.department,
             title=req.title,
             # CRED-HASH-UNIQUE: per-worker hash to avoid the UNIQUE collision

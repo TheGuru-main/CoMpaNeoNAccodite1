@@ -48,7 +48,7 @@ def enabled_role_keys(org) -> List[str]:
     return [r["key"] for r in get_org_roles(org) if r.get("enabled")]
 
 
-def set_org_roles(org, roles: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _set_org_roles_legacy(org, roles: List[Dict[str, Any]]) -> Dict[str, Any]:
     settings = getattr(org, "settings", None) or {}
     if isinstance(settings, str):
         import json
@@ -69,5 +69,42 @@ def set_org_roles(org, roles: List[Dict[str, Any]]) -> Dict[str, Any]:
             "enabled": bool(r.get("enabled", True)),
         })
     settings["live_roles"] = cleaned or default_role_catalog()
+    org.settings = settings
+    return settings
+
+# ACCD-LIVE-ROLES-HARDEN
+def set_org_roles(org, roles):
+    if isinstance(roles, dict) and "roles" in roles:
+        roles = roles.get("roles")
+    if not isinstance(roles, list):
+        roles = default_role_catalog()
+    settings = getattr(org, "settings", None) or {}
+    if isinstance(settings, str):
+        import json
+        try:
+            settings = json.loads(settings)
+        except Exception:
+            settings = {}
+    if not isinstance(settings, dict):
+        settings = {}
+    cleaned = []
+    by_canon = {c["key"]: c for c in CANON}
+    for r in roles:
+        if not isinstance(r, dict):
+            continue
+        key = str(r.get("key") or "").strip()
+        if not key:
+            continue
+        base = dict(by_canon.get(key, {"key": key, "label": key, "level": 6}))
+        base["label"] = str(r.get("label") or base.get("label") or key)
+        try:
+            base["level"] = int(r.get("level") or base.get("level") or 6)
+        except Exception:
+            base["level"] = 6
+        base["enabled"] = bool(r.get("enabled", True))
+        cleaned.append(base)
+    if not cleaned:
+        cleaned = default_role_catalog()
+    settings["live_roles"] = cleaned
     org.settings = settings
     return settings

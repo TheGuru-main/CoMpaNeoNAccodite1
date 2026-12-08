@@ -495,11 +495,6 @@ async def list_messages(
 async def post_ai_message(room_id: str, request: Request, body: dict = None):
     # ACCD-M1-POST-AI-FORWARD: only canonical fixed path
     return await _accd_post_ai_message_fixed(room_id, request, body)
-    # fall through to legacy only if fixed missing
-    """
-    Persist streamed AI reply so history survives leave/re-enter.
-    Does not run inference. Client already streamed tokens.
-    """
     body = body or {}
     content = (body.get("content") or body.get("text") or "").strip()
     if not content:
@@ -1352,91 +1347,7 @@ if not getattr(router, "_accd_ai_persist_fixed", False):
 
 # ACCD-AI-APPEND-ONE
 # Single append path: same Message table as human msgs; role="ai" only.
-async def post_ai_message(room_id: str, request: Request, body: dict = None):
-    body = body or {}
-    if not body:
-        try:
-            body = await request.json()
-        except Exception:
-            body = {}
-    content = (body.get("content") or body.get("text") or "").strip()
-    if not content:
-        raise HTTPException(400, "content required")
-    content = content[:50000]
 
-    user = None
-    try:
-        user = await get_current_user(request)
-    except Exception:
-        try:
-            from auth.auth import get_current_user as _gcu
-            user = await _gcu(request)
-        except Exception:
-            try:
-                from auth import get_current_user as _gcu2
-                user = await _gcu2(request)
-            except Exception:
-                user = None
-    if user is None:
-        raise HTTPException(401, "auth required")
-
-    db = SessionLocal()
-    try:
-        ws_row = db.query(Workspace).filter(Workspace.id == room_id).first()
-        if ws_row is None:
-            raise HTTPException(404, "room not found")
-        if not _is_member(db, ws_row, user.id):
-            raise HTTPException(403, "not a member")
-
-        _ref_uuid = None
-        ref_raw = body.get("ref_message_id")
-        if ref_raw:
-            try:
-                import uuid as _uuid_ref
-                _ref_uuid = _uuid_ref.UUID(str(ref_raw))
-            except Exception:
-                _ref_uuid = None
-
-        ai_row = Message(
-            workspace_id=ws_row.id,
-            user_id=user.id,
-            role="ai",
-            content=content,
-            replies_to=_ref_uuid,
-        )
-        db.add(ai_row)
-        db.commit()
-        db.refresh(ai_row)
-        return {
-            "ok": True,
-            "message_id": str(ai_row.id),
-            "role": "ai",
-            "content": content,
-            "full_name": "Accodite",
-            "replies_to": str(_ref_uuid) if _ref_uuid else None,
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        try:
-            db.rollback()
-        except Exception:
-            pass
-        raise HTTPException(500, f"ai persist failed: {type(e).__name__}: {e}") from e
-    finally:
-        db.close()
-
-# Rebind route function if already registered by name
-try:
-    post_ai_message.__wrapped__ = post_ai_message  # noqa
-except Exception:
-    pass
-print("[ACCD] rooms post_ai_message → role=ai single append")
-
-
-
-# ACCD-FRONTLINE-IDS
-# Public room_id = room:<phone>:<slug>. No SQL UUID on frontline responses.
 
 def _accd_slug_phone_room_id(ws, db=None) -> str:
     try:
@@ -1657,86 +1568,6 @@ async def send_message_to_room(room_id: str, request: Request, user: User = Depe
         return await _accd_send_orig(internal, request, user)
     raise HTTPException(500, "send_message_to_room not bound")
 
-async def post_ai_message(room_id: str, request: Request, body: dict = None):
-    body = body or {}
-    if not body:
-        try:
-            body = await request.json()
-        except Exception:
-            body = {}
-    content = (body.get("content") or body.get("text") or "").strip()
-    if not content:
-        raise HTTPException(400, "content required")
-    content = content[:50000]
-    try:
-        user = await get_current_user(request)
-    except Exception:
-        raise HTTPException(401, "auth required")
-    db = SessionLocal()
-    try:
-        ws_row = _ws_or_404(db, room_id)
-        if not _is_member(db, ws_row, user.id):
-            raise HTTPException(403, "not a member")
-        _ref_uuid = None
-        ref_raw = body.get("ref_message_id")
-        if ref_raw:
-            try:
-                import uuid as _uuid_ref
-                _ref_uuid = _uuid_ref.UUID(str(ref_raw))
-            except Exception:
-                _ref_uuid = None
-        ai_row = Message(
-            workspace_id=ws_row.id,
-            user_id=user.id,
-            role="ai",
-            content=content,
-            replies_to=_ref_uuid,
-        )
-        db.add(ai_row)
-        db.commit()
-        db.refresh(ai_row)
-        return {
-            "ok": True,
-            "message_id": str(ai_row.id),
-            "role": "ai",
-            "content": content,
-            "full_name": "Accodite",
-            "room_id": _accd_slug_phone_room_id(ws_row, db),
-            "replies_to": str(_ref_uuid) if _ref_uuid else None,
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        try:
-            db.rollback()
-        except Exception:
-            pass
-        raise HTTPException(500, f"ai persist failed: {type(e).__name__}: {e}") from e
-    finally:
-        db.close()
-
-print("[ACCD] post_ai_message + send resolve public room_id")
-
-# ACCD-PERSIST-AUTHORITY
-# Single write: Message(workspace_id=room, role="ai", content=...).
-# Stream server: agent.stream_persist.persist_stream_ai_reply
-# Client fallback: POST /rooms/{id}/messages/ai -> same ORM shape
-# Do not add parallel insert helpers.
-
-# ACCD-WIRE-FT-AI-REPLY
-def _accd_ft_ai_reply(text: str, *, room_id=None, role=None, grid=None, meta=None):
-    try:
-        from training.fine_tuner_and_weight_scalar import FineTunerAndWeightScalar
-        ft = FineTunerAndWeightScalar(memory=grid) if grid is not None else FineTunerAndWeightScalar()
-        md = dict(meta or {})
-        if room_id is not None:
-            md["room_id"] = str(room_id)
-        if role is not None:
-            md["role"] = str(role)
-        return ft.process_ai_response(str(text or ""), metadata=md, store=True)
-    except Exception as e:
-        print("[ACCD-FT] ai reply skip", type(e).__name__, e)
-        return None
 
 # ACCD-POST-AI-AUTHORITY: last post_ai_message in module is canonical
 try:

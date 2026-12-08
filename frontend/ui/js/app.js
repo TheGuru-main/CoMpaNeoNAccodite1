@@ -7057,3 +7057,33 @@ window.accdApplyAccountTheme = accdApplyAccountTheme;
   setTimeout(moveCallsToHeader, 400);
   setTimeout(moveCallsToHeader, 1200);
 })();
+
+// ACCD-GREETING-FOOTER
+(function(){
+  function country(){try{var u=window.currentUser||{};return u.country||u.nation||"";}catch(e){return "";}}
+  function paint(){
+    var el=document.getElementById("accdHomeGreeting");
+    if(!el){
+      el=document.createElement("div");
+      el.id="accdHomeGreeting";
+      el.style.cssText="position:fixed;left:0;right:0;bottom:56px;z-index:40;text-align:center;padding:0.6rem 1rem;font-weight:700;font-size:0.95rem;pointer-events:none;";
+      document.body.appendChild(el);
+    }
+    var c=country();
+    var line=c?("Welcome to Accodite — ready for work in "+c+"."):("Welcome to Accodite — your workspace teammate is ready.");
+    el.textContent=line;
+    el.style.display=document.body.classList.contains("home-active")?"block":"none";
+  }
+  setInterval(paint,800);
+})();
+
+// ACCD-TRAIN-HOME: any train/setup exit -> main home
+(function(){
+  window.accdExitTrainToHome=function(){
+    try{document.body.classList.remove("codespace-active");}catch(e){}
+    try{if(typeof showHomeState==="function")showHomeState();}catch(e){}
+    try{if(typeof goHomeStrict==="function")goHomeStrict();}catch(e){}
+    document.body.classList.add("home-active");
+    document.body.classList.remove("workspace-active");
+  };
+})();

@@ -988,14 +988,6 @@ async def org_create(req: OrgCreateRequest):
                     print("[ACCD-ORG] instance weights", _pw)
                 except Exception as _ow:
                     print("[ACCD-ORG] instance weights:", type(_ow).__name__, _ow)
-                try:
-                    from model.weight_resolve import ensure_platform_weights_from_hf, publish_instance_weights_to_b2
-                    ensure_platform_weights_from_hf()
-                    _op = getattr(owner, "id", None) or _org_phone
-                    _pw = publish_instance_weights_to_b2("org", str(_op))
-                    print("[ACCD-ORG] instance weights", _pw)
-                except Exception as _ow:
-                    print("[ACCD-ORG] instance weights:", type(_ow).__name__, _ow)
             except TypeError:
                 gp = create_instance_grid(owner, platform_version=1, allow_empty_if_no_platform=False)
                 print(f"[ACCD-ORG] instance grid ready {owner.key} -> {gp}")

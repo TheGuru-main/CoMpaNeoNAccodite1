@@ -8,11 +8,11 @@ and handles remote code deployments within the system platform.
 from __future__ import annotations
 import time
 from typing import Dict, Any
-from accodite_brain import CoMpaNeoNAccoditeBrain
+from accodite_brain import AccoditeBrain
 from compiler_gate import AccoditeCompilerGate
 
 class AccoditeActuatorHub:
-    def __init__(self, brain: CoMpaNeoNAccoditeBrain, compiler: AccoditeCompilerGate):
+    def __init__(self, brain: AccoditeBrain, compiler: AccoditeCompilerGate):
         self.brain = brain
         self.compiler = compiler
 

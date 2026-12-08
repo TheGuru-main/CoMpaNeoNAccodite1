@@ -74,7 +74,7 @@ def ensure_gsp_documents_table(engine=None):
             payload_ref TEXT,
             version INTEGER NOT NULL DEFAULT 1,
             created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW(),
-            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW(),
+            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
         )
         """,
         "ALTER TABLE gsp_documents ADD COLUMN IF NOT EXISTS ownership_kind VARCHAR(32)",

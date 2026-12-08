@@ -1686,6 +1686,18 @@ def docs_import_office(body: DocsImportOfficeBody, request: Request = None):
     )
 
 
+
+class DocSnapshot(BaseModel):
+    """ACCD-P0: body for POST /docs/snapshot"""
+    scope: str = "user"
+    parent_type: str = "repo"
+    parent_repo: str = ""
+    parent_id: str = ""
+    org_id: str = ""
+    doc_name: str = ""
+    doc_uid: str = ""
+    data: dict = {}
+
 @router.post("/docs/snapshot")
 async def save_doc_snapshot(req: DocSnapshot, request: Request = None):
     from docs_store import get_document, save_snapshot

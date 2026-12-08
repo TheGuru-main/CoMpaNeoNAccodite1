@@ -845,7 +845,7 @@ class WordChain:
                 "source": source,
             })
 
-        return result
+        return results
 
 # -------------------------------------------------------------------
     # PHRASE CONTINUATION
@@ -1705,3 +1705,18 @@ if __name__ == "__main__":
     print(
         chain.knowledge_profile()
     )
+
+    def get_pairs(self, word: str = None, limit: int = 32, **kwargs):
+        """ACCD-P0: pairs for WordUnderstanding._query_word_chain"""
+        w = (word or kwargs.get("token") or "").strip()
+        if not w:
+            return []
+        try:
+            return self.next_words(w, limit=limit) if hasattr(self, "next_words") else []
+        except TypeError:
+            try:
+                return self.next_words(w)
+            except Exception:
+                return []
+        except Exception:
+            return []

@@ -12,11 +12,15 @@ def create_department_room(*, session, organization_id, department_name, created
         except ImportError:
             WorkspaceMember = None
 
-    existing = session.query(Workspace).filter_by(
-        organization_id=organization_id,
-        workspace_type=DEPARTMENT,
-        project_name=department_name,
-    ).first()
+    existing = (
+        session.query(Workspace)
+        .filter_by(
+            organization_id=organization_id,
+            workspace_type=DEPARTMENT,
+            project_name=department_name,
+        )
+        .first()
+    )
     if existing:
         return existing
 
@@ -34,18 +38,22 @@ def create_department_room(*, session, organization_id, department_name, created
     try:
         session.add(AIBrain(
             id=uuid.uuid4(),
-            ai_uid=f"ws-{room.id}-brain",
+            ai_uid="ws-%s-brain" % room.id,
             scope_type="team_workspace",
             organization_id=organization_id,
             workspace_id=room.id,
-            memorygrid_uid=f"mg-ws-{room.id}-brain",
+            memorygrid_uid="mg-ws-%s-brain" % room.id,
             is_active=True,
         ))
     except Exception as e:
         print("[ACCD-DEPT] AIBrain", type(e).__name__, e)
     if WorkspaceMember is not None and created_by is not None:
         try:
-            session.add(WorkspaceMember(workspace_id=room.id, user_id=created_by, added_by=created_by))
+            session.add(WorkspaceMember(
+                workspace_id=room.id,
+                user_id=created_by,
+                added_by=created_by,
+            ))
         except Exception as e:
             print("[ACCD-DEPT] member", type(e).__name__, e)
     session.flush()

@@ -585,7 +585,7 @@
   }
 
   async /* ACCD-ABC-PLACE: name+desc+pendingMedia → upload + grid place */
-  function createDoc() {
+  async function createDoc() {
     var nd = readNameDesc();
     var name = nd.name;
     var desc = nd.desc;
@@ -622,7 +622,7 @@
         doc_name: safeName,
         kind: apiKind(state.kind),
         n_rows: state.kind === "dbase" ? (state.nRows || 64) : 64,
-        n_cols: state.kind === "dbase" ? (state.nCols || 26) : 54,
+        n_cols: state.nCols || 1331,
         description: desc,
         sheet_name: (state.data && state.data.active_sheet) || state.sheetName || "Sheet1",
       });
@@ -688,7 +688,7 @@
           object_name: name,
           object_desc: desc,
           n_rows: 64,
-          n_cols: 54,
+          n_cols: 1331,
         };
         state.data.cells[cellKey] = seed;
       }
@@ -1057,7 +1057,7 @@
         if (q) {
           var list = document.getElementById("gspDocList");
           if (list) {
-            list.querySelectorAll(".acd-doc-item").forEach(function (el) {
+            list.querySelectorAll(".acd-doc-item").forEach(async function (el) {
               var show = (el.textContent || "").toLowerCase().indexOf(q) >= 0;
               el.style.display = show ? "" : "none";
             });

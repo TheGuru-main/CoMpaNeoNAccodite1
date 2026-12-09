@@ -704,10 +704,8 @@ async function api(path, method, body) {
         if (pl.start_row != null) extra += " · r" + pl.start_row;
         if (pl.path_uid) extra += " · uid " + String(pl.path_uid).slice(0, 24);
         if (pl.segments && pl.segments.length) extra += " · " + pl.segments.join("");
-        writeLog("opened " + path + extra + "
-");
-        if (opts.fromTree) writeLog("path cell → Monaco · cwd /" + repo + (cwd ? "/" + cwd : "") + "
-");
+        writeLog("opened " + path + extra + "\n");
+        if (opts.fromTree) writeLog("path cell → Monaco · cwd /" + repo + (cwd ? "/" + cwd : "") + "\n");
       }
 
     } catch (err) {
@@ -1410,7 +1408,7 @@ if (cmd === "cat" && arg) {
       var btn = t.closest("button[id^='btn']");
       if (!btn || !panel.contains(btn)) return;
       // Primary path is wireBtn onclick + stopPropagation — do not double-fire
-      if (typeof btn.onclick === "function") return;
+      if (typeof btn.onclick === "function" && btn.dataset.acdWired === "1") return;
       var id = btn.id || "";
       if (!id) return;
       ev.preventDefault();
@@ -1525,6 +1523,7 @@ if (cmd === "cat" && arg) {
   function wireBtn(id, fn) {
     var el = $(id);
     if (!el) return;
+    el.dataset.acdWired = "1";
     el.onclick = function (e) {
       e.preventDefault();
       e.stopPropagation();

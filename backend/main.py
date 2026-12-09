@@ -47,6 +47,19 @@ from search_cache import SearchCache
 from memory_cache import MemoryCache
 from background_training import start_background_training 
 from rules import enforce_rules
+
+def _accd_ft_filter_generated(generated: str, prompt: str = "", *, store: bool = False) -> str:
+    """ACCD-GO3-FT-RESPONSE-FILTER"""
+    try:
+        from agent.ft_response_filter import filter_response
+        out, info = filter_response(generated or "", prompt=prompt or "", store=store)
+        if info.get("notes"):
+            print("[ACCD-GO3-FT]", {k: info.get(k) for k in ("weight", "domains", "notes")})
+        return out
+    except Exception as e:
+        print("[ACCD-GO3-FT] skip", type(e).__name__, e)
+        return generated or ""
+
 # BUBBLE-REMOVED: module not present in Accodite fork
 from word_understanding import WordUnderstanding
 from summary import generate_summary as generate_ai_summary
@@ -1862,6 +1875,7 @@ async def generate_in_workspace(
                 accd_frames, accd_summary = accd_verify_and_frame(
                     generated,
                     max_iterations=(_accd_policy or {}).get("max_iterations", 3),
+        generated = _accd_ft_filter_generated(generated, locals().get('req') and getattr(req, 'prompt', '') or '', store=False)  # ACCD-GO3-FT-RESPONSE-FILTER
                 )
         except Exception as e:
             accd_frames = [f"#error#integration: {type(e).__name__}: {e}"]
@@ -1926,6 +1940,7 @@ async def generate(req: GenerateRequest, user: User = Depends(get_current_user))
         generated = "I apologize, I cannot provide that answer."
     return {"generated": generated, "follow_ups": follow_ups}
 
+    generated = _accd_ft_filter_generated(generated, locals().get('req') and getattr(req, 'prompt', '') or '', store=False)  # ACCD-GO3-FT-RESPONSE-FILTER
 # Prediction
 @app.post("/predict")
 async def predict(req: PredictRequest, user: User = Depends(get_current_user)):
@@ -2559,6 +2574,7 @@ async def _accd_general_generate_v2(
     try:
         follow_ups = generate_follow_ups(
             query,
+        generated = _accd_ft_filter_generated(generated, locals().get('req') and getattr(req, 'prompt', '') or '', store=False)  # ACCD-GO3-FT-RESPONSE-FILTER
             generated,
             analysis.get("domain")
             or detect_domain(query),

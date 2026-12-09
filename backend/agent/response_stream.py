@@ -934,6 +934,16 @@ async def _accd_response_generate_v2(
         # ------------------------------------------------------------
 
         final_text = _accd_render_stream_text(generated_text)
+        # ACCD-GO3-FT-RESPONSE-FILTER
+        try:
+            from agent.ft_response_filter import filter_response
+            final_text, _fti = filter_response(final_text or '', prompt=str(getattr(self, '_last_prompt', '') or ''), store=False)
+        except Exception:
+            try:
+                from ft_response_filter import filter_response
+                final_text, _fti = filter_response(final_text or '', store=False)
+            except Exception:
+                pass
 
         yield activity_event(
             context,

@@ -2410,21 +2410,7 @@ function showHomeState() {
     if (!chatBox) return;
     const name = (currentUser && (currentUser.full_name || currentUser.phone)) || 'there';
     const g = greetingFor();
-    chatBox.innerHTML = `
-        <div class="home-welcome">
-            <div class="home-welcome-icon"><i class="fa-solid fa-brain"></i></div>
-            <h2>${g}, ${escapeHtml(name)}.</h2>
-            <p>${lastSessionLine()}</p>
-            <div class="home-actions">
-                <button class="home-action" data-new-room="personal_brainstorm">
-                    <i class="fa-solid fa-brain"></i> New brainstorm
-                </button>
-                <button class="home-action" data-new-room="group">
-                    <i class="fa-solid fa-users"></i> New group
-                </button>
-            </div>
-        </div>
-    `;
+    chatBox.innerHTML = "";
     chatBox.querySelectorAll('[data-new-room]').forEach(el => {
         el.addEventListener('click', () => {
             document.getElementById('newRoomType').value = el.dataset.newRoom;
@@ -6884,24 +6870,7 @@ window.accdApplyAccountTheme = accdApplyAccountTheme;
   setTimeout(moveCallsToHeader, 1200);
 })();
 
-// ACCD-GREETING-FOOTER
-(function(){
-  function country(){try{var u=window.currentUser||{};return u.country||u.nation||"";}catch(e){return "";}}
-  function paint(){
-    var el=document.getElementById("accdHomeGreeting");
-    if(!el){
-      el=document.createElement("div");
-      el.id="accdHomeGreeting";
-      el.style.cssText="position:fixed;left:0;right:0;bottom:56px;z-index:40;text-align:center;padding:0.6rem 1rem;font-weight:700;font-size:0.95rem;pointer-events:none;";
-      document.body.appendChild(el);
-    }
-    var c=country();
-    var line=c?("Welcome to Accodite — ready for work in "+c+"."):("Welcome to Accodite — your workspace teammate is ready.");
-    el.textContent=line;
-    el.style.display=document.body.classList.contains("home-active")?"block":"none";
-  }
-  setInterval(paint,800);
-})();
+// ACCD-GREETING-FOOTER superseded by ACCD-HOME-AUTHORITY-V1
 
 // ACCD-TRAIN-HOME: any train/setup exit -> main home
 (function(){
@@ -7051,4 +7020,134 @@ window.accdApplyAccountTheme = accdApplyAccountTheme;
       if (inp) inp.focus();
     }
   }, { passive: true });
+})();
+// ACCD-LANDING-CAROUSEL
+(function () {
+  if (window.__accdLandingCarousel) return;
+  window.__accdLandingCarousel = true;
+
+  var idx = 0;
+  var total = 4;
+  var timer = null;
+
+  function showSlide(n) {
+    idx = ((n % total) + total) % total;
+    document.querySelectorAll("#authLanding .acd-slide").forEach(function (el) {
+      el.classList.toggle("active", Number(el.dataset.slide) === idx);
+    });
+    document.querySelectorAll("#authLanding .acd-ctab").forEach(function (el) {
+      el.classList.toggle("active", Number(el.dataset.slide) === idx);
+    });
+    document.querySelectorAll("#authLanding .acd-dot").forEach(function (el) {
+      el.classList.toggle("active", Number(el.dataset.slide) === idx);
+    });
+  }
+
+  function resetAuto() {
+    if (timer) clearInterval(timer);
+    timer = setInterval(function () {
+      var auth = document.getElementById("authScreen");
+      if (auth && auth.classList.contains("active")) showSlide(idx + 1);
+    }, 5500);
+  }
+
+  function unlockLandingScroll() {
+    if (document.body.classList.contains("logged-in")) return;
+    document.documentElement.style.removeProperty("height");
+    document.documentElement.style.removeProperty("overflow");
+    document.body.style.removeProperty("height");
+    document.body.style.removeProperty("overflow");
+    var app = document.querySelector(".app");
+    if (app) {
+      app.style.removeProperty("height");
+      app.style.removeProperty("overflow");
+    }
+  }
+
+  function bootCarousel() {
+    document.querySelectorAll("#authLanding .acd-ctab, #authLanding .acd-dot").forEach(function (btn) {
+      if (btn.dataset.cbound === "1") return;
+      btn.dataset.cbound = "1";
+      btn.addEventListener("click", function () {
+        showSlide(Number(btn.dataset.slide || 0));
+        resetAuto();
+      });
+    });
+
+    var track = document.getElementById("acdCarouselTrack");
+    if (track && track.dataset.sbound !== "1") {
+      track.dataset.sbound = "1";
+      var startX = 0;
+      track.addEventListener("touchstart", function (e) {
+        if (e.touches && e.touches[0]) startX = e.touches[0].clientX;
+      }, { passive: true });
+      track.addEventListener("touchend", function (e) {
+        if (!e.changedTouches || !e.changedTouches[0]) return;
+        var dx = e.changedTouches[0].clientX - startX;
+        if (Math.abs(dx) > 40) {
+          showSlide(dx < 0 ? idx + 1 : idx - 1);
+          resetAuto();
+        }
+      }, { passive: true });
+    }
+
+    unlockLandingScroll();
+    resetAuto();
+  }
+
+  var _prevForceLayout = window.forceLayout;
+  window.forceLayout = function () {
+    if (!document.body.classList.contains("logged-in")) {
+      unlockLandingScroll();
+      return;
+    }
+    if (typeof _prevForceLayout === "function") return _prevForceLayout.apply(this, arguments);
+  };
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootCarousel);
+  else bootCarousel();
+  setTimeout(bootCarousel, 250);
+})();
+// ACCD-LANDING-LIVELY — pitch + float parallax on scroll
+(function () {
+  if (window.__accdLandingLively) return;
+  window.__accdLandingLively = true;
+
+  function onAuthOnly(fn) {
+    return function () {
+      if (document.body.classList.contains("logged-in")) return;
+      fn();
+    };
+  }
+
+  function parallaxFloats() {
+    var y = window.scrollY || document.documentElement.scrollTop || 0;
+    document.querySelectorAll(".acd-float-box").forEach(function (el, i) {
+      var speed = 0.04 + (i % 3) * 0.025;
+      var dir = (i % 2 === 0) ? 1 : -1;
+      el.style.transform = "translate3d(0," + (y * speed * dir) + "px,0)";
+    });
+    document.querySelectorAll("#authLanding .acd-showcase, #authLanding .acd-pillar-card").forEach(function (el) {
+      var r = el.getBoundingClientRect();
+      var mid = window.innerHeight * 0.55;
+      var near = r.top < mid && r.bottom > mid * 0.35;
+      el.classList.toggle("is-near", near);
+    });
+  }
+
+  var ticking = false;
+  function onScroll() {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(function () {
+      onAuthOnly(parallaxFloats)();
+      ticking = false;
+    });
+  }
+
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll, { passive: true });
+  document.addEventListener("DOMContentLoaded", onScroll);
+  setTimeout(onScroll, 200);
+  setTimeout(onScroll, 800);
 })();

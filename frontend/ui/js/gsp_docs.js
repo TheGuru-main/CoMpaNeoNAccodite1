@@ -885,7 +885,7 @@
         if (next == null) return;
         cell.text = next;
         cell.value = next;
-        try { writeCellRemote(r, c, cell); } catch (e) {}
+        try { writeCell(r, c, next, cell.meta || cell.description || ""); } catch (e) {}
         renderSheet();
       };
     }
@@ -958,6 +958,12 @@
       html += '<button type="button" class="acd-btn" id="addSheet">+ Sheet</button></div>';
     }
 
+    html +=
+      '<div class="acd-lookup">' +
+      '<input class="acd-inp" id="gridLookup" placeholder="Lookup object / cell / GSP term..." style="flex:1" value="' + escapeHtml(state.lookup || "") + '" />' +
+      '<button type="button" class="acd-btn primary" id="gridLookupGo">Lookup</button>' +
+      '<span id="lookupHits" style="font-size:12px;color:#7dd3fc"></span>' +
+      '</div>';
     html += '<div class="acd-grid-wrap"><table class="acd-sheet-table"><thead><tr><th></th>';
     for (var c = 0; c < cols; c++) html += "<th>" + c + "</th>";
     html += "</tr></thead><tbody>";
@@ -1303,7 +1309,7 @@
       document.getElementById("activeRoomBar") ||
       document.getElementById("roomHeader") ||
       document.getElementById("workspaceHeader") ||
-      document.querySelector(".room-top, .workspace-top, #chatHeader");
+      document.querySelector(".room-top, .workspace-top, #chatHeader, #mainScreen > .top-header");
     var roomHost = document.getElementById("roomDocsStrip");
     if (!roomHost && roomBar) {
       roomHost = document.createElement("div");

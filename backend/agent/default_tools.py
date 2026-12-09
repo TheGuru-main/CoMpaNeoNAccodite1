@@ -50,6 +50,141 @@ class WorkspaceGuard:
 # FACTORY
 # ============================================================================
 
+# ============================================================================
+# ACCD-CLI-AGENT-PARITY — repo.acd.rootcheck, repo.acd.grep, repo.gh.sync
+# ============================================================================
+def _accd_resolve_repo_ctx(args: dict, ctx: dict):
+    import os, json
+    from pathlib import Path
+    repo = str((args or {}).get("repo") or (ctx or {}).get("repo") or "").strip()
+    scope = str((args or {}).get("scope") or (ctx or {}).get("scope") or "").strip().lower()
+    org_id = (args or {}).get("org_id") or (ctx or {}).get("org_id")
+    if not scope:
+        scope = "org" if org_id else "user"
+    owner = str(org_id if scope == "org" and org_id else ((ctx or {}).get("owner_phone") or (ctx or {}).get("user_phone") or "default")).strip()
+    if owner.startswith("org:"):
+        owner = owner[4:]
+    elif owner.startswith("user:"):
+        owner = owner[5:]
+    sandbox_root = Path(os.getenv("ACCD_SANDBOX_ROOT", "/tmp/accd_sandbox"))
+    repo_dir = sandbox_root / scope / owner / repo if repo else None
+    return repo, scope, owner, repo_dir
+
+def _tool_acd_rootcheck(args: dict, ctx: dict) -> dict:
+    import json
+    repo, scope, owner, repo_dir = _accd_resolve_repo_ctx(args, ctx)
+    if not repo or repo_dir is None:
+        return {"ok": False, "error": "repo name is required"}
+    on_disk = repo_dir.exists() and repo_dir.is_dir()
+    gsp_file = repo_dir / ".gsp.json"
+    meta = {}
+    if gsp_file.exists():
+        try:
+            meta = json.loads(gsp_file.read_text(encoding="utf-8"))
+        except Exception:
+            meta = {}
+    expected_row = None
+    try:
+        from gsp_chain import content_place_from_name
+        place = content_place_from_name(repo, "en")
+        expected_row = place.get("start_row")
+    except Exception:
+        pass
+    files = [str(p.relative_to(repo_dir)) for p in repo_dir.rglob("*") if p.is_file() and ".git" not in p.parts] if on_disk else []
+    start_row = meta.get("start_row")
+    issues = []
+    if not on_disk:
+        issues.append("repo directory missing on disk")
+    if not meta:
+        issues.append(".gsp.json missing")
+    if expected_row and start_row and int(start_row) != int(expected_row):
+        issues.append(f"start_row mismatch: {start_row} != {expected_row}")
+    return {
+        "ok": on_disk and len(issues) == 0,
+        "repo": repo,
+        "scope": scope,
+        "on_disk": on_disk,
+        "start_row": start_row,
+        "expected_start_row": expected_row,
+        "repo_uid": meta.get("repo_uid", ""),
+        "files": len(files),
+        "sample_files": files[:25],
+        "issues": issues,
+    }
+
+def _tool_acd_grep(args: dict, ctx: dict) -> dict:
+    import re
+    pattern = str((args or {}).get("pattern") or (args or {}).get("query") or "").strip()
+    subpath = str((args or {}).get("path") or "").strip().lstrip("/")
+    if not pattern:
+        return {"ok": False, "error": "pattern is required"}
+    repo, scope, owner, repo_dir = _accd_resolve_repo_ctx(args, ctx)
+    if not repo or repo_dir is None or not repo_dir.exists():
+        return {"ok": False, "error": f"repo '{repo}' not found on disk"}
+    target = (repo_dir / subpath).resolve() if subpath else repo_dir.resolve()
+    if not str(target).startswith(str(repo_dir.resolve())):
+        return {"ok": False, "error": "path escapes repo root"}
+    matches = []
+    rx = re.compile(re.escape(pattern), re.IGNORECASE)
+    for fpath in sorted(target.rglob("*") if target.is_dir() else [target]):
+        if not fpath.is_file() or ".git" in fpath.parts:
+            continue
+        try:
+            text = fpath.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        rel = str(fpath.relative_to(repo_dir))
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if rx.search(line):
+                matches.append({"file": rel, "line": lineno, "text": line.strip()[:160]})
+                if len(matches) >= 50:
+                    break
+        if len(matches) >= 50:
+            break
+    return {"ok": True, "repo": repo, "scope": scope, "pattern": pattern, "count": len(matches), "matches": matches}
+
+def _tool_gh_sync(args: dict, ctx: dict) -> dict:
+    import subprocess
+    message = str((args or {}).get("message") or "ai gh sync snapshot").strip()
+    repo, scope, owner, repo_dir = _accd_resolve_repo_ctx(args, ctx)
+    if not repo or repo_dir is None or not repo_dir.exists():
+        return {"ok": False, "error": f"repo '{repo}' not found on disk"}
+    git_out = ""
+    if (repo_dir / ".git").exists():
+        try:
+            subprocess.run(["git", "add", "-A"], cwd=str(repo_dir), check=False, capture_output=True, timeout=30)
+            c = subprocess.run(["git", "commit", "-m", message], cwd=str(repo_dir), check=False, capture_output=True, text=True, timeout=30)
+            p = subprocess.run(["git", "push"], cwd=str(repo_dir), check=False, capture_output=True, text=True, timeout=60)
+            git_out = ((c.stdout or "") + "\n" + (p.stdout or p.stderr or "")).strip()
+        except Exception as e:
+            git_out = f"git sync note: {e}"
+    # Place updated repo summary onto owner's MemoryGrid under ns:codespace
+    gsp_info = {}
+    try:
+        from memory.grid_namespaces import place_ns_object
+        grid = (ctx or {}).get("grid")
+        if grid is not None:
+            gsp_info = place_ns_object(
+                grid,
+                ns="codespace",
+                object_name=repo,
+                description=message,
+                text=f"Repo {repo} synced ({scope}): {message}",
+                owner_phone_uid=owner,
+                workspace_id=(ctx or {}).get("workspace_id"),
+            )
+    except Exception as e:
+        gsp_info = {"note": str(e)}
+    return {
+        "ok": True,
+        "repo": repo,
+        "scope": scope,
+        "message": message,
+        "git_output": git_out[:500],
+        "gsp_placement": gsp_info,
+    }
+
+
 def build_registry(
     *,
     root: str = ".",
@@ -1489,5 +1624,27 @@ def build_registry(
             return {"ok": False, "error": "unknown job_id"}
         return {"ok": True, "job": j}
 
+
+    reg.register(
+        name="repo.acd.rootcheck",
+        description="Verify GSP .gsp.json integrity, start_row, repo_uid, and file manifest in a user or team repo.",
+        parameters={"repo": "string", "scope": "user|org (optional)"},
+        handler=_tool_acd_rootcheck,
+        hitl=False,
+    )
+    reg.register(
+        name="repo.acd.grep",
+        description="Search code and files inside a user or team repo sandbox root (acd grep).",
+        parameters={"repo": "string", "pattern": "string", "path": "string (optional)", "scope": "user|org (optional)"},
+        handler=_tool_acd_grep,
+        hitl=False,
+    )
+    reg.register(
+        name="repo.gh.sync",
+        description="Stage, commit, push to GitHub remote if configured, and snapshot repo onto GSP ns:codespace (gh sync). Requires #hitl# approval.",
+        parameters={"repo": "string", "message": "string", "scope": "user|org (optional)"},
+        handler=_tool_gh_sync,
+        hitl=True,
+    )
 
     return reg

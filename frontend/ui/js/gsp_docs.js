@@ -1,9 +1,13 @@
+/* ACCD-GRID-FACE-1331x64 */
 /**
  * Accodite Docs — SheetS | DBase | CollabSheet | Presentations
  * Home strip ≠ room strip. Codespace never inherits docs chrome.
  * DBase: collapsible path sidebar + full-bleed grid + name/desc + lookup.
  */
 (function () {
+  // ACCD-GRID-FACE-1331x64 — single face for DBase/SheetS/Collab/Pres
+  var ACCD_GRID_C = 1331, ACCD_GRID_R = 64;
+
   "use strict";
 
   var KIND_THEME = {
@@ -34,7 +38,7 @@
   };
 
   var KINDS = {
-    sheets: { label: "SheetS", icon: "fa-table-cells", api: "sheet", blurb: "54×64 GSP sheet" },
+    sheets: { label: "SheetS", icon: "fa-table-cells", api: "sheet", blurb: "1331×64 GSP sheet" },
     dbase: { label: "DBase", icon: "fa-database", api: "xlsx", blurb: "Records · meta place · lexicon lookup" },
     collabsheet: { label: "CollabSheet", icon: "fa-people-arrows", api: "workspace", blurb: "Team collab host" },
     presentations: { label: "Presentations", icon: "fa-display", api: "pptx", blurb: "Slide faces" },
@@ -62,8 +66,8 @@
     docUid: "",
     data: null,
     nRows: 64,
-    nCols: 26,
-    gsp: { C: 26, R: 64 },
+    nCols: 1331,
+    gsp: { C: 1331, R: 64 },
     slideIndex: 0,
     selected: null,
     sideOpen: true,
@@ -452,7 +456,7 @@
     state.parentRepo = par.parentRepo || par.parentId;
     if (kind === "sheets" || kind === "collabsheet") {
       state.nRows = 64;
-      state.nCols = 54;
+      state.nCols = 1331;
     } else if (kind === "dbase") {
       state.nRows = state.gsp.R || 64;
       state.nCols = state.gsp.C || 26;

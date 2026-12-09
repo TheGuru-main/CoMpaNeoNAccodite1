@@ -149,7 +149,7 @@ except Exception:
         _HAS_KB = True
     except Exception:
         _HAS_KB = False
-        _KB_EN_COLS = 26
+        _KB_EN_COLS = 1331
         _kb_gsp_place = None  # type: ignore
 
 def _fallback_detect_lang(text: str, fallback: str = "en") -> str:

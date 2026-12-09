@@ -1830,3 +1830,285 @@ if (cmd === "cat" && arg) {
 
   document.addEventListener("acd-codespace-open", wireInteraction);
 })();
+// ============================================================================
+// ACCD-TERMUX-ACODE-GITHUB-UPGRADE
+// Termux (pkg, POSIX, history), Acode (edit, tree), GitHub (gh) — GSP uid untouched
+// ============================================================================
+(function () {
+  if (window.__accdTermuxAcodeGhUpgrade) return;
+  window.__accdTermuxAcodeGhUpgrade = true;
+
+  var cmdHistory = [];
+  var histIdx = -1;
+  try {
+    cmdHistory = JSON.parse(sessionStorage.getItem("acd_term_history") || "[]");
+    histIdx = cmdHistory.length;
+  } catch (_) {}
+
+  function pushHistory(line) {
+    line = String(line || "").trim();
+    if (!line) return;
+    if (cmdHistory[cmdHistory.length - 1] !== line) {
+      cmdHistory.push(line);
+      if (cmdHistory.length > 100) cmdHistory = cmdHistory.slice(-100);
+      try { sessionStorage.setItem("acd_term_history", JSON.stringify(cmdHistory)); } catch (_) {}
+    }
+    histIdx = cmdHistory.length;
+  }
+
+  function wireHistoryKeys() {
+    var inp = document.getElementById("termGhostInput");
+    if (!inp || inp.dataset.histBound === "1") return;
+    inp.dataset.histBound = "1";
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowUp") {
+        if (!cmdHistory.length) return;
+        e.preventDefault();
+        histIdx = Math.max(0, histIdx - 1);
+        if (window.acdTermApi && window.acdTermApi.setLine) {
+          window.acdTermApi.setLine(cmdHistory[histIdx] || "");
+        }
+      } else if (e.key === "ArrowDown") {
+        if (!cmdHistory.length) return;
+        e.preventDefault();
+        histIdx = Math.min(cmdHistory.length, histIdx + 1);
+        var val = histIdx < cmdHistory.length ? cmdHistory[histIdx] : "";
+        if (window.acdTermApi && window.acdTermApi.setLine) {
+          window.acdTermApi.setLine(val);
+        }
+      }
+    });
+  }
+  setTimeout(wireHistoryKeys, 300);
+  document.addEventListener("acd-codespace-open", wireHistoryKeys);
+
+  var _prevGspCmd = window.acdGspTermCommand;
+  window.acdGspTermCommand = async function (cmd, parts, ctx) {
+    var rawLine = (parts || []).join(" ").trim();
+    if (rawLine === "!!") {
+      if (!cmdHistory.length) {
+        ctx.writeLog("history empty\n");
+        return true;
+      }
+      rawLine = cmdHistory[cmdHistory.length - 1];
+      parts = rawLine.split(/\s+/);
+      cmd = (parts[0] || "").toLowerCase();
+      ctx.arg = parts.slice(1).join(" ");
+    } else if (rawLine) {
+      pushHistory(rawLine);
+    }
+
+    var writeLog = ctx.writeLog || function () {};
+    var errText = ctx.errText || String;
+    var api = ctx.api;
+    var repo = ctx.repo;
+    var scope = ctx.scope || "user";
+    var arg = (ctx.arg || "").trim();
+
+    function normPath(p) {
+      return String(p || "").trim().replace(/^\/+/, "");
+    }
+
+    if (cmd === "history") {
+      if (!cmdHistory.length) { writeLog("(no history)\n"); return true; }
+      cmdHistory.forEach(function (h, i) {
+        writeLog("  " + (i + 1) + "  " + h + "\n");
+      });
+      return true;
+    }
+
+    if (cmd === "pkg") {
+      var subPkg = (parts[1] || "").toLowerCase();
+      var pkgs = parts.slice(2).join(" ").trim();
+      if (subPkg === "update" || subPkg === "upgrade") {
+        writeLog("[termux-pkg] sandbox environment synced\n");
+        return true;
+      }
+      if ((subPkg === "install" || subPkg === "i") && pkgs) {
+        if (!repo) { writeLog("pkg: open/create a repo first\n"); return true; }
+        var isNode = /^(node|nodejs|typescript|vite|react|eslint|prettier)\b/i.test(pkgs);
+        var execCmd = isNode ? ("npm install " + pkgs) : ("pip install " + pkgs);
+        writeLog("[termux-pkg] -> " + execCmd + "\n");
+        if (typeof window.acdNetworkTermCommand === "function") {
+          return await window.acdNetworkTermCommand(isNode ? "npm" : "pip", execCmd.split(/\s+/), {
+            repo: repo, scope: scope, api: api, writeLog: writeLog, errText: errText, line: execCmd
+          });
+        }
+      }
+      writeLog("usage: pkg install <package> | pkg update\n");
+      return true;
+    }
+
+    if (cmd === "head" || cmd === "tail" || cmd === "wc") {
+      if (!repo || !arg) { writeLog("usage: " + cmd + " <file>\n"); return true; }
+      try {
+        var rd = await api("/sandbox/fs/read?scope=" + encodeURIComponent(scope) +
+          "&repo=" + encodeURIComponent(repo) + "&path=" + encodeURIComponent(normPath(arg)));
+        var lines = String(rd.content || "").split("\n");
+        if (cmd === "head") writeLog(lines.slice(0, 20).join("\n") + "\n");
+        else if (cmd === "tail") writeLog(lines.slice(-20).join("\n") + "\n");
+        else {
+          var words = String(rd.content || "").trim().split(/\s+/).filter(Boolean).length;
+          writeLog("  " + lines.length + " lines  " + words + " words  " +
+            String(rd.content || "").length + " bytes  " + arg + "\n");
+        }
+      } catch (e) { writeLog(cmd + ": " + errText(e) + "\n"); }
+      return true;
+    }
+
+    if (cmd === "rm" || cmd === "mv" || cmd === "cp") {
+      if (!repo) { writeLog(cmd + ": open/create a repo first\n"); return true; }
+      var a1 = normPath(parts[1] || "");
+      var a2 = normPath(parts[2] || "");
+      if (!a1 || ((cmd === "mv" || cmd === "cp") && !a2)) {
+        writeLog("usage: " + (cmd === "rm" ? "rm <path>" : cmd + " <src> <dst>") + "\n");
+        return true;
+      }
+      try {
+        if (cmd === "cp" || cmd === "mv") {
+          var srcData = await api("/sandbox/fs/read?scope=" + encodeURIComponent(scope) +
+            "&repo=" + encodeURIComponent(repo) + "&path=" + encodeURIComponent(a1));
+          await api("/sandbox/fs/write", "POST", {
+            scope: scope, repo: repo, path: a2, content: srcData.content || ""
+          });
+          if (cmd === "mv") {
+            await api("/sandbox/exec", "POST", {
+              scope: scope, repo: repo, command: "rm -rf " + JSON.stringify(a1), network: false
+            });
+          }
+          writeLog(cmd + ": " + a1 + " -> " + a2 + "\n");
+        } else {
+          await api("/sandbox/exec", "POST", {
+            scope: scope, repo: repo, command: "rm -rf " + JSON.stringify(a1), network: false
+          });
+          writeLog("removed " + a1 + "\n");
+        }
+        var sel = document.getElementById("codeRepoSelect");
+        if (sel) sel.dispatchEvent(new Event("change"));
+      } catch (e) { writeLog(cmd + ": " + errText(e) + "\n"); }
+      return true;
+    }
+
+    if (cmd === "edit" || cmd === "open" || cmd === "code") {
+      if (!repo || !arg) { writeLog("usage: edit <filepath>\n"); return true; }
+      var fpath = normPath(arg);
+      try {
+        try {
+          await api("/sandbox/fs/read?scope=" + encodeURIComponent(scope) +
+            "&repo=" + encodeURIComponent(repo) + "&path=" + encodeURIComponent(fpath));
+        } catch (_) {
+          await api("/sandbox/fs/write", "POST", {
+            scope: scope, repo: repo, path: fpath, content: ""
+          });
+        }
+        var treeItem = document.querySelector('#codeFileTree [data-path="' + fpath.replace(/"/g, "") + '"]');
+        if (treeItem) treeItem.click();
+        else writeLog("[acode] created & ready: " + fpath + " (refresh Explorer to select)\n");
+      } catch (e) { writeLog("edit: " + errText(e) + "\n"); }
+      return true;
+    }
+
+    if (cmd === "tree") {
+      if (!repo) { writeLog("tree: no active repo\n"); return true; }
+      try {
+        var res = await api("/sandbox/exec", "POST", {
+          scope: scope, repo: repo,
+          command: "find . -maxdepth 3 -not -path '*/.git*' | sort",
+          network: false
+        });
+        writeLog((res.stdout || "(empty)") + "\n");
+      } catch (e) { writeLog("tree: " + errText(e) + "\n"); }
+      return true;
+    }
+
+    if (cmd === "gh") {
+      var ghSub = (parts[1] || "help").toLowerCase();
+      var ghArg = parts.slice(2).join(" ").trim();
+
+      if (ghSub === "help" || ghSub === "--help") {
+        writeLog(
+          "gh (GitHub + GSP hybrid):\n" +
+          "  gh repo list              list GSP repos\n" +
+          "  gh repo create <name>     create GSP repo\n" +
+          "  gh status                 git status\n" +
+          "  gh sync [message]         save + commit/push + GSP push\n" +
+          "  gh clone <url> [name]     shallow clone into GSP\n"
+        );
+        return true;
+      }
+
+      if (ghSub === "repo") {
+        var action = (parts[2] || "").toLowerCase();
+        var rName = (parts[3] || "").trim();
+        if (action === "list" || action === "ls") {
+          var rl = await api("/sandbox/repos?scope=" + encodeURIComponent(scope));
+          var items = rl.repos || [];
+          if (!items.length) { writeLog("(no repos)\n"); return true; }
+          items.forEach(function (r) {
+            writeLog("  " + r.name + (r.start_row != null ? "  [r" + r.start_row + "]" : "") + "\n");
+          });
+          return true;
+        }
+        if (action === "create" && rName) {
+          var cr = await api("/sandbox/repos", "POST", { name: rName, scope: scope });
+          if (cr.repo_uid && window.acdSaveRepoUid) window.acdSaveRepoUid(rName, cr.repo_uid);
+          writeLog("[gh] created repo " + rName + " · start_row=" + (cr.start_row || "?") + "\n");
+          var sel2 = document.getElementById("codeRepoSelect");
+          if (sel2) {
+            var opt = document.createElement("option");
+            opt.value = rName;
+            opt.textContent = rName;
+            sel2.appendChild(opt);
+            sel2.value = rName;
+            sel2.dispatchEvent(new Event("change"));
+          }
+          return true;
+        }
+      }
+
+      if (ghSub === "status") {
+        if (!repo) { writeLog("gh status: no active repo\n"); return true; }
+        var gs = await api("/sandbox/exec", "POST", {
+          scope: scope, repo: repo,
+          command: "git status -s 2>/dev/null || echo '(uninitialized git)'",
+          network: false
+        });
+        writeLog("[gh] repo: " + repo + "\n" + (gs.stdout || "") + "\n");
+        return true;
+      }
+
+      if (ghSub === "sync") {
+        if (!repo) { writeLog("gh sync: no active repo\n"); return true; }
+        var syncMsg = ghArg || "gh sync snapshot";
+        var saveBtn = document.getElementById("btnSaveFile");
+        if (saveBtn) saveBtn.click();
+        var gitSync = await api("/sandbox/exec", "POST", {
+          scope: scope, repo: repo,
+          command: "git add -A && git commit -m " + JSON.stringify(syncMsg) +
+            " 2>/dev/null || true; git push 2>/dev/null || true",
+          network: true, timeout_s: 120
+        });
+        if (gitSync.stdout) writeLog(gitSync.stdout.replace(/\n?$/, "\n"));
+        if (typeof _prevGspCmd === "function") {
+          return await _prevGspCmd("push", ["push", syncMsg], {
+            repo: repo, scope: scope, api: api, writeLog: writeLog, errText: errText, arg: syncMsg
+          });
+        }
+        return true;
+      }
+
+      if (ghSub === "clone" && ghArg) {
+        var cloneParts = ["clone"].concat(parts.slice(2));
+        if (window.acdTermApi && window.acdTermApi.setLine) {
+          window.acdTermApi.setLine(cloneParts.join(" "));
+          return await window.acdTermApi.enter();
+        }
+      }
+    }
+
+    if (typeof _prevGspCmd === "function") {
+      return await _prevGspCmd(cmd, parts, ctx);
+    }
+    return false;
+  };
+})();

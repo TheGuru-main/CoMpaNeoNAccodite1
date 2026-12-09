@@ -1283,7 +1283,7 @@
     });
     var hub = document.getElementById("homeHub") || document.getElementById("homeActions") || document.getElementById("homeBody");
     var homeHost = document.getElementById("homeDocsStrip");
-    if (!homeHost && hub) {
+    if (false && !homeHost && hub) {
       homeHost = document.createElement("div");
       homeHost.id = "homeDocsStrip";
       homeHost.style.cssText = "margin-top:10px;width:100%;display:flex;flex-wrap:wrap;gap:6px;visibility:visible";

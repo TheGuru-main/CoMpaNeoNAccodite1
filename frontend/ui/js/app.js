@@ -5887,52 +5887,7 @@ document.addEventListener("click", function (ev) {
     chatBox.scrollTop = chatBox.scrollHeight;
     return { div: div, tray: tray, body: body };
   }
-  function __removed_statusToTray(tray, ev) {
-    if (!tray || !ev) return;
-    var pill = document.createElement("div");
-    pill.className = "status-pill pending";
-    var stage = ev.stage || ev.kind || ev.event || "status";
-    var label = ev.label || ev.description || ev.msg || stage;
-    pill.innerHTML = '<span class="status-icon">•</span><span class="status-text">' +
-      String(stage) + (label ? " · " + String(label) : "") + "</span>";
-    tray.appendChild(pill);
-    if (ev.event === "complete" || stage === "done") {
-      tray.querySelectorAll(".status-pill.pending").forEach(function (el) { el.classList.remove("pending"); el.classList.add("ok"); });
-    }
-  }
-  /*DEDUPED*/ window.__removed_accdStreamAiReply = async function (promptText) {
-    if (typeof streamGenerate !== "function") {
-      console.warn("streamGenerate missing");
-      return;
-    }
-    var bubble = ensureStreamBubble();
-    if (!bubble) return;
-    await streamGenerate(
-      promptText,
-      function (tok, full) {
-        bubble.body.textContent = full || tok || "";
-        var chatBox = document.getElementById("chatBox");
-        if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
-      },
-      function (full) {
-        bubble.body.textContent = full || bubble.body.textContent || "";
-        statusToTray(bubble.tray, { event: "complete", stage: "done", label: "complete" });
-      },
-      function (err) {
-        bubble.body.textContent = (bubble.body.textContent || "") + "\n[stream error] " + err;
-        statusToTray(bubble.tray, { event: "error", stage: "error", label: String(err) });
-      },
-      {
-        onStatus: function (ev) { statusToTray(bubble.tray, ev); },
-        org_id: (typeof activeOrgId !== "undefined" ? activeOrgId : null),
-        workspace_id: (typeof currentRoomId !== "undefined" ? currentRoomId : null),
-        room_id: (typeof currentRoomId !== "undefined" ? currentRoomId : null),
-        temperament: "sanguine",
-        max_len: 256,
-      }
-    );
-  };
-  if (typeof sendMessage === "function") {
+      if (typeof sendMessage === "function") {
     var _smMarathon = sendMessage;
     sendMessage = async function (text, isFirst) {
       var t = String(text || "");
@@ -5971,66 +5926,7 @@ document.addEventListener("click", function (ev) {
     chatBox.scrollTop = chatBox.scrollHeight;
     return { div: div, tray: tray, body: body };
   }
-  function __removed_statusToTray(tray, ev) {
-    if (!tray || !ev) return;
-    var pill = document.createElement("div");
-    pill.className = "status-pill pending";
-    var stage = ev.stage || ev.kind || ev.event || "status";
-    var label = ev.label || ev.description || ev.msg || stage;
-    pill.innerHTML = '<span class="status-icon">•</span><span class="status-text">' +
-      String(stage) + (label ? " · " + String(label) : "") + "</span>";
-    tray.appendChild(pill);
-    if (ev.event === "complete" || stage === "done" || stage === "error") {
-      tray.querySelectorAll(".status-pill.pending").forEach(function (el) {
-        el.classList.remove("pending");
-        el.classList.add(stage === "error" ? "err" : "ok");
-      });
-    }
-  }
-  /*DEDUPED*/ window.__removed_accdStreamAiReply = async function (promptText, opts) {
-    opts = opts || {};
-    if (typeof streamGenerate !== "function") {
-      console.warn("streamGenerate missing");
-      return;
-    }
-    var target = opts.slideTarget || (typeof _replyTo !== "undefined" ? _replyTo : null);
-    var bubble = ensureStreamBubble(target);
-    if (!bubble) return;
-    var streamPrompt = promptText;
-    if (target && target.id) {
-      streamPrompt =
-        "[SLIDE_REPLY target_id=" + target.id +
-        " author=" + (target.author || "") +
-        " preview=" + JSON.stringify(String(target.preview || "").slice(0, 120)) + "]\n" +
-        "Answer explicitly as a reply to that message.\n\n" + promptText;
-    }
-    await streamGenerate(
-      streamPrompt,
-      function (tok, full) {
-        bubble.body.textContent = full || tok || "";
-        var chatBox = document.getElementById("chatBox");
-        if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
-      },
-      function (full) {
-        bubble.body.textContent = full || bubble.body.textContent || "";
-        statusToTray(bubble.tray, { event: "complete", stage: "done", label: "complete" });
-      },
-      function (err) {
-        bubble.body.textContent = (bubble.body.textContent || "") + "\n[stream error] " + err;
-        statusToTray(bubble.tray, { event: "error", stage: "error", label: String(err) });
-      },
-      {
-        onStatus: function (ev) { statusToTray(bubble.tray, ev); },
-        org_id: (typeof activeOrgId !== "undefined" ? activeOrgId : null),
-        workspace_id: (typeof currentRoomId !== "undefined" ? currentRoomId : null),
-        room_id: (typeof currentRoomId !== "undefined" ? currentRoomId : null),
-        temperament: "sanguine",
-        max_len: 256,
-        ref_message_id: target && target.id ? target.id : null,
-      }
-    );
-  };
-
+    
   // ACCD-TRIGGER-GATE: stream AI only when server would invoke
   // - personal_brainstorm solo (or no room / home chat): auto
   // - group / org / dept / meeting / team: only @AI or @Accodite (or explicit slide-to-AI)
@@ -6097,7 +5993,7 @@ document.addEventListener("click", function (ev) {
     window.__accdAiDedup = true;
     var orig = window.accdStreamAiReply;
     if (typeof orig === "function") {
-      /*DEDUPED*/ window.__removed_accdStreamAiReply = async function (promptText, opts) {
+      window.accdStreamAiReply = async function (promptText, opts) {
         window.__accdLastStreamAt = Date.now();
         window.__accdStreamLive = true;
         try {
@@ -6110,8 +6006,6 @@ document.addEventListener("click", function (ev) {
     }
   })();
 
-
-  // Ensure room message POSTs include client_streams_ai
   if (typeof api === "function" && !api.__accdStreamFlag) {
     var _api = api;
     api = async function (path, method, body) {
@@ -6129,85 +6023,6 @@ document.addEventListener("click", function (ev) {
     api.__accdStreamFlag = true;
   }
 })();
-
-
-// ACCD-CALL-BTNS — workspace header voice/video call affordances
-(function () {
-  function wireCalls() {
-    var vc = document.getElementById("btnVoiceCall") || document.querySelector("[data-action=voice-call], .btn-voice-call");
-    var vd = document.getElementById("btnVideoCall") || document.querySelector("[data-action=video-call], .btn-video-call");
-    // also match fa-phone / fa-video parent buttons in room header
-    document.querySelectorAll("button, a").forEach(function (el) {
-      if (el.dataset.accdCallBound) return;
-      var ic = el.querySelector && el.querySelector(".fa-phone, .fa-video");
-      if (!ic) return;
-      el.dataset.accdCallBound = "1";
-      var isVideo = !!(ic.classList && (ic.classList.contains("fa-video") || ic.className.indexOf("fa-video") >= 0));
-      el.addEventListener("click", function (ev) {
-        ev.preventDefault();
-        var room = (typeof currentRoomId !== "undefined" && currentRoomId) ? currentRoomId : null;
-        if (!room) {
-          alert("Open a workspace (meeting / department / room) before starting a call.");
-          return;
-        }
-        var kind = isVideo ? "video" : "voice";
-        // Place a system line in chat; WebRTC signaling can attach later
-        if (typeof appendMessage === "function") {
-          appendMessage("ai", "📞 " + kind + " call requested in this workspace. Connecting… (signaling next).");
-        }
-        try {
-          if (typeof api === "function") {
-            api("/rooms/" + room + "/messages", "POST", {
-              content: "[call:" + kind + "] call started by user",
-              client_streams_ai: true,
-            });
-          }
-        } catch (_) {}
-        console.log("[ACCD] " + kind + "-call room=", room);
-      });
-    });
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wireCalls);
-  else wireCalls();
-  // re-wire when rooms open
-  var _or = window.openRoom;
-  if (typeof _or === "function") {
-    window.openRoom = async function () {
-      var r = await _or.apply(this, arguments);
-      setTimeout(wireCalls, 50);
-      return r;
-    };
-  }
-})();
-
-
-// ACCD-STREAM-PERSIST-CLIENT — single path
-window.accdPersistStreamAi = async function (text, serverPersist, options) {
-  try {
-    options = options || {};
-    var room =
-      options.room_id ||
-      options.workspace_id ||
-      (typeof currentRoomId !== "undefined" ? currentRoomId : null);
-    text = String(text || "").trim();
-    if (!room || !text) return null;
-    if (text.indexOf("[stream error]") === 0) return null;
-    var body = {
-      content: text.slice(0, 50000),
-      ref_message_id: options.ref_message_id || null,
-    };
-    var res = await api(
-      "/rooms/" + encodeURIComponent(room) + "/messages/ai",
-      "POST",
-      body
-    );
-    console.log("[ACCD] persist AI", res);
-    return res;
-  } catch (e) {
-    console.warn("[ACCD] persist AI fail", e);
-    return null;
-  }
-};
 
 // ACCD-ONE-STREAM — only one accdStreamAiReply
 (function () {
@@ -7097,4 +6912,143 @@ window.accdApplyAccountTheme = accdApplyAccountTheme;
     document.body.classList.add("home-active");
     document.body.classList.remove("workspace-active");
   };
+})();
+// ACCD-KNOWN-ID-PERSIST-AND-SLIDE-REPLY
+(function () {
+  if (window.__accdKnownIdPersist) return;
+  window.__accdKnownIdPersist = true;
+
+  function knownRoomId(rawId) {
+    var id = String(rawId || window.currentRoomId || (typeof currentRoomId !== "undefined" ? currentRoomId : "") || "").trim();
+    if (!id) return "";
+    if (typeof roomList !== "undefined" && Array.isArray(roomList)) {
+      var match = roomList.find(function (r) {
+        return r && (String(r.room_id) === id || String(r.id) === id);
+      });
+      if (match && match.room_id) return String(match.room_id);
+      if (match && match.id) return String(match.id);
+    }
+    return id;
+  }
+
+  function isOwnBubble(m) {
+    if (!m) return false;
+    var role = String(m.role || "").toLowerCase();
+    if (role === "ai" || role === "assistant") return false;
+    var u = window.currentUser || (typeof currentUser !== "undefined" ? currentUser : null);
+    if (!u) return false;
+    if (m.phone && u.phone && String(m.phone).trim() === String(u.phone).trim()) return true;
+    if (m.user_id != null && u.phone && String(m.user_id).trim() === String(u.phone).trim()) return true;
+    if (m.user_id != null && u.id != null && String(m.user_id) === String(u.id)) return true;
+    return false;
+  }
+
+  // Persist streamed AI responses under canonical known room_id
+  var _prevPersist = window.accdPersistStreamAi;
+  window.accdPersistStreamAi = async function (text, serverPersist, options) {
+    options = options || {};
+    var rid = knownRoomId(options.room_id || options.workspace_id);
+    var cleanText = String(text || "").trim();
+    if (!rid || !cleanText || cleanText.indexOf("[stream error]") === 0) return null;
+    try {
+      var res = await api("/rooms/" + encodeURIComponent(rid) + "/messages/ai", "POST", {
+        content: cleanText.slice(0, 50000),
+        ref_message_id: options.ref_message_id || null,
+      });
+      if (res && (res.id || res.ai_msg_id) && typeof _renderedIds !== "undefined") {
+        _renderedIds.add(res.id || res.ai_msg_id);
+      }
+      return res;
+    } catch (e) {
+      if (typeof _prevPersist === "function") {
+        return _prevPersist.call(this, text, serverPersist, Object.assign({}, options, { room_id: rid, workspace_id: rid }));
+      }
+      return null;
+    }
+  };
+
+  // Distinguish Self (user) vs Teammate (other) vs AI (ai) + Slide-Reply Recipient Badge
+  var _prevRender = window.renderMessageItem;
+  window.renderMessageItem = function (m, opts) {
+    opts = opts || {};
+    if (!m) return;
+    var roleNorm = String(m.role || "user").toLowerCase();
+    var isAi = (roleNorm === "ai" || roleNorm === "assistant");
+    var mine = !isAi && (opts.mine === true || isOwnBubble(m));
+    var normalized = Object.assign({}, m, {
+      role: isAi ? "ai" : "user",
+      replies_to: m.replies_to || m.ref_message_id || null,
+    });
+
+    if (typeof _prevRender === "function") {
+      _prevRender.call(this, normalized, { mine: mine });
+    }
+
+    var chatBox = document.getElementById("chatBox");
+    var el = chatBox && chatBox.lastElementChild;
+    if (!el || !el.classList.contains("message")) return;
+
+    el.classList.remove("user", "other", "ai");
+    el.classList.add(isAi ? "ai" : (mine ? "user" : "other"));
+
+    var refId = normalized.replies_to;
+    if (refId && !el.querySelector(".thread-ref")) {
+      var targetEl = chatBox.querySelector('.message[data-message-id="' + String(refId).replace(/"/g, "") + '"]');
+      var recipient = normalized.replies_to_author ||
+        (targetEl && (targetEl.querySelector(".msg-author") || {}).textContent) ||
+        "message";
+      var preview = normalized.replies_to_preview ||
+        (targetEl && (targetEl.querySelector(".frame-prose, .msg-body, .accd-stream-body") || {}).textContent) ||
+        "";
+      var ref = document.createElement("div");
+      ref.className = "thread-ref";
+      ref.innerHTML =
+        '<i class="fa-solid fa-reply"></i> ' +
+        '<span>To <strong>@' + escapeHtml(String(recipient).replace(/^@/, "")) + '</strong>' +
+        (preview ? '<span class="thread-preview">' + escapeHtml(String(preview).slice(0, 80)) + '</span>' : '') +
+        '</span>';
+      el.insertBefore(ref, el.firstChild);
+    }
+  };
+
+  // Touch Slide-Right gesture on any message bubble to mark recipient
+  var sx = 0, sy = 0, activeBubble = null;
+  document.addEventListener("touchstart", function (ev) {
+    var b = ev.target && ev.target.closest && ev.target.closest("#chatBox .message");
+    if (!b || !ev.touches || !ev.touches[0]) return;
+    sx = ev.touches[0].clientX;
+    sy = ev.touches[0].clientY;
+    activeBubble = b;
+  }, { passive: true });
+
+  document.addEventListener("touchmove", function (ev) {
+    if (!activeBubble || !ev.touches || !ev.touches[0]) return;
+    var dx = ev.touches[0].clientX - sx;
+    var dy = Math.abs(ev.touches[0].clientY - sy);
+    if (dx > 12 && dy < 30) {
+      activeBubble.style.transition = "none";
+      activeBubble.style.transform = "translateX(" + Math.min(52, dx * 0.65) + "px)";
+    }
+  }, { passive: true });
+
+  document.addEventListener("touchend", function (ev) {
+    if (!activeBubble) return;
+    var b = activeBubble;
+    activeBubble = null;
+    var ex = (ev.changedTouches && ev.changedTouches[0]) ? ev.changedTouches[0].clientX : sx;
+    b.style.transition = "transform 0.16s ease";
+    b.style.transform = "";
+    if (ex - sx > 48 && b.dataset.messageId && typeof setReplyTo === "function") {
+      var author = (b.querySelector(".msg-author") || {}).textContent ||
+        (b.classList.contains("ai") ? "Accodite" : "Teammate");
+      var preview = (b.querySelector(".frame-prose, .msg-body, .accd-stream-body") || {}).textContent || "";
+      setReplyTo({
+        id: b.dataset.messageId,
+        author: String(author).trim(),
+        preview: String(preview).trim().slice(0, 100),
+      });
+      var inp = document.getElementById("promptInput");
+      if (inp) inp.focus();
+    }
+  }, { passive: true });
 })();

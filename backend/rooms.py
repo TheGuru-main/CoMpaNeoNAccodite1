@@ -271,7 +271,7 @@ async def create_room(req: CreateRoomReq, user: User = Depends(get_current_user)
 async def get_room(room_id: str, user: User = Depends(get_current_user)):
     db = SessionLocal()
     try:
-        ws = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws = _accd_resolve_workspace(db, room_id)
         if ws is None:
             raise HTTPException(404, "room not found")
         if not _is_member(db, ws, user.id):
@@ -285,7 +285,7 @@ async def get_room(room_id: str, user: User = Depends(get_current_user)):
 async def rename_room(room_id: str, req: RenameRoomReq, user: User = Depends(get_current_user)):
     db = SessionLocal()
     try:
-        ws = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws = _accd_resolve_workspace(db, room_id)
         if ws is None:
             raise HTTPException(404, "room not found")
         if not _is_member(db, ws, user.id):
@@ -310,7 +310,7 @@ async def rename_room(room_id: str, req: RenameRoomReq, user: User = Depends(get
 async def delete_room(room_id: str, user: User = Depends(get_current_user)):
     db = SessionLocal()
     try:
-        ws = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws = _accd_resolve_workspace(db, room_id)
         if ws is None:
             raise HTTPException(404, "room not found")
         if ws.user_id != user.id:
@@ -331,7 +331,7 @@ async def delete_room(room_id: str, user: User = Depends(get_current_user)):
 async def list_members(room_id: str, user: User = Depends(get_current_user)):
     db = SessionLocal()
     try:
-        ws = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws = _accd_resolve_workspace(db, room_id)
         if ws is None:
             raise HTTPException(404, "room not found")
         if not _is_member(db, ws, user.id):
@@ -370,7 +370,7 @@ async def list_members(room_id: str, user: User = Depends(get_current_user)):
 async def invite_member(room_id: str, req: InviteMemberReq, user: User = Depends(get_current_user)):
     db = SessionLocal()
     try:
-        ws = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws = _accd_resolve_workspace(db, room_id)
         if ws is None:
             raise HTTPException(404, "room not found")
         if not _is_member(db, ws, user.id):
@@ -411,7 +411,7 @@ async def invite_member(room_id: str, req: InviteMemberReq, user: User = Depends
 async def remove_member(room_id: str, phone: str, user: User = Depends(get_current_user)):
     db = SessionLocal()
     try:
-        ws = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws = _accd_resolve_workspace(db, room_id)
         if ws is None:
             raise HTTPException(404, "room not found")
         role = _role_for(db, user, ws.organization_id)
@@ -445,7 +445,7 @@ async def list_messages(
 ):
     db = SessionLocal()
     try:
-        ws = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws = _accd_resolve_workspace(db, room_id)
         if ws is None:
             raise HTTPException(404, "room not found")
         if not _is_member(db, ws, user.id):
@@ -599,7 +599,7 @@ async def send_message_to_room(
     """Store the message; run AI only if personal room OR @AI present. Broadcast to all members."""
     db = SessionLocal()
     try:
-        ws_row = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws_row = _accd_resolve_workspace(db, room_id)
         if ws_row is None:
             raise HTTPException(404, "room not found")
         if not _is_member(db, ws_row, user.id):
@@ -638,10 +638,10 @@ async def send_message_to_room(
         # 2) fan out the user message immediately
         user_payload = {
             "type": "user_message",
-            "room_id": str(ws_row.id),
+            "room_id": _accd_slug_phone_room_id(ws_row, db),
             "message": {
                 "id": str(msg.id),
-                "user_id": str(user.id),
+                "user_id": str(getattr(user, "phone", None) or user.id),
                 "phone": user.phone,
                 "full_name": user.full_name,
                 "role": "user",
@@ -741,7 +741,7 @@ async def send_message_to_room(
                     pass
             except Exception:
                 _pstm_ctx = {
-                    "user_id": str(user.id),
+                    "user_id": str(getattr(user, "phone", None) or user.id),
                     "workspace_id": str(ws_row.id),
                     "phone_uid": getattr(user, "phone", None) or "",
                     "org_id": _org_id,
@@ -822,11 +822,11 @@ async def send_message_to_room(
         # 6) fan out the AI response
         ai_payload = {
             "type": "ai_message",
-            "room_id": str(ws_row.id),
+            "room_id": _accd_slug_phone_room_id(ws_row, db),
             "invoked_by": str(user.id),
             "message": {
                 "id": ai_msg_id,
-                "user_id": str(user.id),
+                "user_id": str(getattr(user, "phone", None) or user.id),
                 "full_name": "Accodite",
                 "role": "ai",
                 "content": ai_text,
@@ -906,7 +906,7 @@ async def room_candidates(room_id: str, user: User = Depends(get_current_user)):
     """Users who can be added to this room but aren't in it yet."""
     db = SessionLocal()
     try:
-        ws = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws = _accd_resolve_workspace(db, room_id)
         if ws is None:
             raise HTTPException(404, "room not found")
         if not _is_member(db, ws, user.id):
@@ -1128,7 +1128,7 @@ async def edit_message(
     """Edit your own message. Admins/owners can edit any message."""
     db = SessionLocal()
     try:
-        ws_row = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws_row = _accd_resolve_workspace(db, room_id)
         if ws_row is None:
             raise HTTPException(404, "room not found")
         if not _is_member(db, ws_row, user.id):
@@ -1150,7 +1150,7 @@ async def edit_message(
         # broadcast the edit
         payload = {
             "type": "edit_message",
-            "room_id": str(ws_row.id),
+            "room_id": _accd_slug_phone_room_id(ws_row, db),
             "message": {
                 "id": str(msg.id),
                 "content": msg.content,
@@ -1175,7 +1175,7 @@ async def delete_message(
     """Delete your own message. Admins can delete any."""
     db = SessionLocal()
     try:
-        ws_row = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws_row = _accd_resolve_workspace(db, room_id)
         if ws_row is None:
             raise HTTPException(404, "room not found")
         if not _is_member(db, ws_row, user.id):
@@ -1195,7 +1195,7 @@ async def delete_message(
 
         payload = {
             "type": "delete_message",
-            "room_id": str(ws_row.id),
+            "room_id": _accd_slug_phone_room_id(ws_row, db),
             "message_id": str(message_id),
         }
         if _ROOM_HUB is not None:
@@ -1214,7 +1214,7 @@ async def _persist_ai_message_orm(room_id: str, content: str, user_id=None, ref_
         raise HTTPException(400, "content required")
     db = SessionLocal()
     try:
-        ws = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws = _accd_resolve_workspace(db, room_id)
         if ws is None:
             raise HTTPException(404, "room not found")
         import uuid as _uuid
@@ -1286,7 +1286,7 @@ async def _accd_post_ai_message_fixed(room_id: str, request: Request, body: dict
 
     db = SessionLocal()
     try:
-        ws_row = db.query(Workspace).filter(Workspace.id == room_id).first()
+        ws_row = _accd_resolve_workspace(db, room_id)
         if ws_row is None:
             raise HTTPException(404, "room not found")
         if not _is_member(db, ws_row, user.id):
@@ -1487,93 +1487,3 @@ except Exception:
     pass
 
 print("[ACCD] frontline serialize + resolve helpers bound")
-
-
-# ACCD-RESOLVE-ROOM-ROUTES
-# All room_id path params: public room:<phone>:<slug> first; legacy UUID only as fallback.
-
-def _ws_or_404(db, room_id: str):
-    ws = _accd_resolve_workspace(db, room_id)
-    if ws is None:
-        raise HTTPException(404, "room not found")
-    return ws
-
-# Rebind hot handlers to use public id resolve (names must match existing routes)
-async def get_room(room_id: str, user: User = Depends(get_current_user)):
-    db = SessionLocal()
-    try:
-        ws = _ws_or_404(db, room_id)
-        if not _is_member(db, ws, user.id):
-            raise HTTPException(403, "not a member")
-        return _serialize(db, ws)
-    finally:
-        db.close()
-
-async def list_room_messages(
-    room_id: str,
-    user: User = Depends(get_current_user),
-    limit: int = Query(50, ge=1, le=200),
-    before: str = None,
-):
-    db = SessionLocal()
-    try:
-        ws = _ws_or_404(db, room_id)
-        if not _is_member(db, ws, user.id):
-            raise HTTPException(403, "not a member")
-        q = db.query(Message).filter(Message.workspace_id == ws.id)
-        q = q.order_by(Message.created_at.desc()).limit(limit)
-        rows = list(reversed(q.all()))
-        out = []
-        for m in rows:
-            role = getattr(m, "role", None) or "user"
-            if role == "assistant":
-                role = "ai"
-            out.append({
-                "message_id": str(getattr(m, "id", "")),
-                "role": role,
-                "content": getattr(m, "content", "") or "",
-                "full_name": "Accodite" if role == "ai" else None,
-                "created_at": m.created_at.isoformat() if getattr(m, "created_at", None) else None,
-                "replies_to": str(m.replies_to) if getattr(m, "replies_to", None) else None,
-            })
-        # Prefer not to put SQL uuid in message_id long-term; keep for reply refs until msg public ids exist
-        return {"room_id": _accd_slug_phone_room_id(ws, db), "messages": out}
-    finally:
-        db.close()
-
-print("[ACCD] get_room + list messages resolve by public room_id")
-
-
-# ACCD-SEND-RESOLVE — patch send_message_to_room lookup
-_accd_send_orig = None
-try:
-    _accd_send_orig = send_message_to_room
-except Exception:
-    pass
-
-async def send_message_to_room(room_id: str, request: Request, user: User = Depends(get_current_user)):
-    """Resolve public room_id then delegate to original body if we can inject ws."""
-    # Fall through: re-implement minimal resolve at start by patching SessionLocal query pattern
-    # Call original — monkeypatch Workspace filter via pre-resolve rewrite of room_id to internal id
-    db = SessionLocal()
-    try:
-        ws = _accd_resolve_workspace(db, room_id)
-        if ws is None:
-            raise HTTPException(404, "room not found")
-        internal = str(ws.id)
-    finally:
-        db.close()
-    # Original handlers expect UUID path; pass internal only inside process
-    if _accd_send_orig is not None:
-        return await _accd_send_orig(internal, request, user)
-    raise HTTPException(500, "send_message_to_room not bound")
-
-
-# ACCD-POST-AI-AUTHORITY: last post_ai_message in module is canonical
-try:
-    _accd_post_ai_canonical = post_ai_message
-except NameError:
-    _accd_post_ai_canonical = None
-print("[ACCD] rooms post_ai authority bound")
-# ACCD-M1-POST-AI-AUTHORITY
-print('[ACCD-M1] post_ai forward + FT bound')

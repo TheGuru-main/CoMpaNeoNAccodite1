@@ -39,8 +39,8 @@
 
   var KINDS = {
     sheets: { label: "SheetS", icon: "fa-table-cells", api: "sheet", blurb: "1331×64 GSP sheet" },
-    dbase: { label: "DBase", icon: "fa-database", api: "xlsx", blurb: "Records · meta place · lexicon lookup" },
-    collabsheet: { label: "CollabSheet", icon: "fa-people-arrows", api: "workspace", blurb: "Team collab host" },
+    dbase: { label: "DBase", icon: "fa-database", api: "xlsx", blurb: "Singular 1331×64 face · place records + files · lookup" },
+    collabsheet: { label: "CollabSheet", icon: "fa-people-arrows", api: "workspace", blurb: "Edit SheetS faces under room access — no new faces here" },
     presentations: { label: "Presentations", icon: "fa-display", api: "pptx", blurb: "Slide faces" },
   };
 
@@ -245,8 +245,17 @@
     if (_ns && !_ns.dataset.bound) {
       _ns.dataset.bound = "1";
       _ns.onclick = function () {
-        if (state.kind !== "dbase" && state.kind !== "sheets" && state.kind !== "collabsheet") {
-          alert("Sheets apply to DBase / SheetS / CollabSheet");
+        // ACCD-ABC-AUTHORITY: only SheetS creates new grid faces
+        if (state.kind === "dbase") {
+          alert("DBase is singular — one face. Use Place for records. Create extra faces in SheetS.");
+          return;
+        }
+        if (state.kind === "collabsheet") {
+          alert("CollabSheet opens sheets from SheetS — create the sheet in SheetS first.");
+          return;
+        }
+        if (state.kind !== "sheets") {
+          alert("New sheet faces only in SheetS");
           return;
         }
         var name = prompt("Unique sheet name (letter start)");
@@ -256,7 +265,7 @@
         state.data = state.data || { sheets: {}, active_sheet: "Sheet1" };
         state.data.sheets = state.data.sheets || {};
         if (state.data.sheets[name]) { alert("Sheet already exists"); return; }
-        state.data.sheets[name] = { cells: {}, n_rows: state.nRows, n_cols: state.nCols };
+        state.data.sheets[name] = { cells: {}, n_rows: 64, n_cols: 1331, face: "gsp" };
         state.data.active_sheet = name;
         state.sheetName = name;
         try { paintSheetTabs(); } catch (e) {}
@@ -438,6 +447,17 @@
     });
   }
 
+  
+  function accdApplySectorAuthority() {
+    // ACCD-ABC-AUTHORITY-UI
+    var ns = document.getElementById("gspNewSheet");
+    if (ns) {
+      var show = state.kind === "sheets";
+      ns.style.display = show ? "" : "none";
+      ns.title = show ? "New SheetS face (1331×64)" : "Sheet faces only in SheetS";
+    }
+  }
+
   function openKind(kind) {
     if (document.body.classList.contains("codespace-active")) {
       // never under codespace
@@ -459,13 +479,14 @@
       state.nCols = 1331;
     } else if (kind === "dbase") {
       state.nRows = state.gsp.R || 64;
-      state.nCols = state.gsp.C || 26;
+      state.nCols = 1331;
     }
     var panel = ensurePanel();
     panel.classList.add("acd-open");
     panel.style.display = "flex";
     document.getElementById("gspDocTitle").textContent = KINDS[kind].label;
     applyKindTheme(kind);
+    try { accdApplySectorAuthority(); } catch (e) {}
     document.getElementById("gspDocScope").textContent =
       (state.parentType === "room" ? "Room" : "Home") + " · " + String(state.parentId).slice(0, 24);
     document.querySelectorAll("#gspKindBar .acd-btn").forEach(function (b) {
@@ -489,7 +510,7 @@
           sheets: { Sheet1: { cells: {} } },
           active_sheet: "Sheet1",
           n_rows: state.nRows || 64,
-          n_cols: state.nCols || 54,
+          n_cols: state.nCols || 1331,
           slides: state.kind === "presentations" ? [{ id: "s0", title: "", body: "", gradient: "g00" }] : undefined,
         };
       }
@@ -563,7 +584,8 @@
     }
   }
 
-  async function createDoc() {
+  async /* ACCD-ABC-PLACE: name+desc+pendingMedia → upload + grid place */
+  function createDoc() {
     var nd = readNameDesc();
     var name = nd.name;
     var desc = nd.desc;
@@ -656,7 +678,7 @@
           object_desc: desc,
           cells: {},
           n_rows: state.nRows || 64,
-          n_cols: state.nCols || 26,
+          n_cols: state.nCols || 1331,
         };
         state.data.sheets.Sheet1.cells[cellKey] = seed;
         state.data.cells[cellKey] = seed;
@@ -1386,6 +1408,82 @@
   setTimeout(boot, 600);
   setTimeout(boot, 1600);
   console.log("[acd] docs: home + workspace strips; place name+desc → uid/grid");
+
+
+  // ACCD-ABC-VIEWPORT: logical 1331x64, paint window only
+  var _accdRenderSheetOrig = typeof renderSheet === "function" ? renderSheet : null;
+  function renderSheet() {
+    var stage = document.getElementById("gspDocStage");
+    if (!stage) return;
+    state.nCols = 1331;
+    state.nRows = 64;
+    state.view = state.view || { row0: 0, col0: 0, rowSpan: 16, colSpan: 12 };
+    var v = state.view;
+    v.row0 = Math.max(0, Math.min(64 - (v.rowSpan || 16), v.row0 | 0));
+    v.col0 = Math.max(0, Math.min(1331 - (v.colSpan || 12), v.col0 | 0));
+    var rowSpan = Math.min(v.rowSpan || 16, 64 - v.row0);
+    var colSpan = Math.min(v.colSpan || 12, 1331 - v.col0);
+
+    var cells = {};
+    try {
+      if (state.kind === "sheets" || state.kind === "collabsheet") {
+        var sn = (state.data && state.data.active_sheet) || state.sheetName || "Sheet1";
+        cells = (state.data && state.data.sheets && state.data.sheets[sn] && state.data.sheets[sn].cells) || {};
+      } else {
+        cells = (state.data && state.data.cells) || {};
+      }
+    } catch (e) { cells = {}; }
+
+    var html = [];
+    html.push('<div class="acd-grid-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0;align-items:center">');
+    html.push('<span style="font-size:11px;opacity:0.8">Face ' + state.nCols + '×' + state.nRows + ' · view r' + (v.row0+1) + '-' + (v.row0+rowSpan) + ' c' + (v.col0+1) + '-' + (v.col0+colSpan) + '</span>');
+    html.push('<button type="button" class="acd-btn" id="acdViewUp">↑</button>');
+    html.push('<button type="button" class="acd-btn" id="acdViewDown">↓</button>');
+    html.push('<button type="button" class="acd-btn" id="acdViewLeft">←</button>');
+    html.push('<button type="button" class="acd-btn" id="acdViewRight">→</button>');
+    html.push('</div>');
+    html.push('<div class="acd-grid-wrap"><table class="acd-sheet-table"><thead><tr><th></th>');
+    for (var c = 0; c < colSpan; c++) {
+      html.push('<th>' + (v.col0 + c) + '</th>');
+    }
+    html.push('</tr></thead><tbody>');
+    for (var r = 0; r < rowSpan; r++) {
+      var rr = v.row0 + r;
+      html.push('<tr><th>' + (rr + 1) + '</th>');
+      for (var cc = 0; cc < colSpan; cc++) {
+        var cidx = v.col0 + cc;
+        var key = rr + "," + cidx;
+        var cell = cells[key] || cells[String(rr) + "_" + String(cidx)] || null;
+        var label = "";
+        var placed = false;
+        if (cell) {
+          placed = true;
+          if (typeof cell === "string") label = cell.slice(0, 24);
+          else label = String(cell.name || cell.object_name || cell.v || cell.text || "").slice(0, 24);
+        }
+        html.push('<td data-r="' + rr + '" data-c="' + cidx + '" class="' + (placed ? "placed" : "") + '">' +
+          (label ? label.replace(/</g, "&lt;") : "") + "</td>");
+      }
+      html.push("</tr>");
+    }
+    html.push("</tbody></table></div>");
+    stage.innerHTML = html.join("");
+
+    function bindNav(id, dr, dc) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.onclick = function () {
+        state.view.row0 = Math.max(0, Math.min(64 - rowSpan, (state.view.row0 | 0) + dr));
+        state.view.col0 = Math.max(0, Math.min(1331 - colSpan, (state.view.col0 | 0) + dc));
+        renderSheet();
+      };
+    }
+    bindNav("acdViewUp", -rowSpan, 0);
+    bindNav("acdViewDown", rowSpan, 0);
+    bindNav("acdViewLeft", 0, -colSpan);
+    bindNav("acdViewRight", 0, colSpan);
+  }
+
 })();
 
 

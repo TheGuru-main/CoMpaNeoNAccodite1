@@ -1861,6 +1861,7 @@ async def generate_in_workspace(
 
         if not enforce_rules(generated, user.temperament):
             generated = "I apologize, I cannot provide that answer."
+            generated = _accd_ft_filter_generated(generated, getattr(req, 'prompt', '') if 'req' in dir() else '', store=False)  # ACCD-GO3-FT-RESPONSE-FILTER
 
         # MODE-AWARE: verify code blocks only when code_mode is on
         try:

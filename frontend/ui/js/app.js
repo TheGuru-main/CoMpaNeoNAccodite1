@@ -960,7 +960,15 @@ async function openRoom(id) {
         } else {
             msgs.forEach(m => {
                 const mine = m.user_id && currentUser && m.user_id === currentUser.id;
-                appendMessage(m.role === 'ai' || m.role === 'assistant' ? 'ai' : (mine ? 'user' : 'ai'), m.content);
+                {
+                    const r = String(m.role || 'user').toLowerCase();
+                    const isAi = (r === 'ai' || r === 'assistant');
+                    const uid = m.user_id != null ? String(m.user_id) : '';
+                    const me = currentUser && currentUser.id != null ? String(currentUser.id) : '';
+                    const mine = !!(uid && me && uid === me);
+                    // ACCD-4: never drop human rows
+                    appendMessage(isAi ? 'ai' : 'user', m.content || '');
+                }
             });
         }
     } catch (e) {
@@ -998,7 +1006,10 @@ async function createRoom() {
         document.getElementById('newRoomModal').style.display = 'none';
         document.getElementById('newRoomName').value = '';
         await loadRooms();
-        await openRoom(room.id);
+        const rid = (room && (room.id || room.room_id || (room.room && room.room.id))) || null;
+        if (!rid) { alert('Could not create workspace: no room id in response'); return; }
+        try { await loadRooms(); } catch (eLoad) { console.warn('[ACCD-5] loadRooms', eLoad); }
+        try { await openRoom(rid); } catch (eOpen) { console.warn('[ACCD-5] openRoom', eOpen); }
     } catch (e) {
         alert(`Could not create workspace: ${e.message}`);
     }

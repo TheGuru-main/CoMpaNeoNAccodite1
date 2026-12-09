@@ -583,6 +583,9 @@ def temperament_directive(key: str) -> str:
 
 # ACCD-B1-TASK-MARKERS
 TASK_MARKERS_DIRECTIVE = """
+# ACCD-GO2-RECEIVER-PROMPT
+RECEIVER: Address @name and role when known; coding replies include project/repo path; slide-reply targets one recipient.
+
 TASK MARKERS (explicitness; set by user text, UI chip, or classifier):
 #plan | #analyze | #integrate | #debug | #assign
 

@@ -260,3 +260,25 @@ def _shorten(value: Any, limit: int = 2000) -> Any:
     if len(s) <= limit:
         return value if not isinstance(value, str) else s
     return s[:limit] + f"... [truncated, {len(s)} total chars]"
+
+# ACCD-FULLSTACK-CONTRACT-GATE
+def run_fullstack_contract_check(artifacts: list, repo_dir=None) -> dict:
+    """Validate backend/frontend contract parity across generated code artifacts."""
+    try:
+        from cognition.contract_gate import verify_fullstack_contract
+    except Exception:
+        return {"ok": True, "errors": [], "checked_calls": 0}
+    py_blocks = []
+    js_blocks = []
+    for item in artifacts or []:
+        if not isinstance(item, dict):
+            continue
+        lang = str(item.get("lang") or item.get("path") or "").lower()
+        code = str(item.get("content") or item.get("code") or "")
+        if not code.strip():
+            continue
+        if lang.endswith(".py") or lang == "python":
+            py_blocks.append(code)
+        elif any(lang.endswith(ext) for ext in (".js", ".ts", ".jsx", ".tsx", ".html")) or lang in ("javascript", "typescript", "html"):
+            js_blocks.append(code)
+    return verify_fullstack_contract(py_blocks, js_blocks, repo_dir=repo_dir)

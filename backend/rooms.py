@@ -17,6 +17,12 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+
+def _accd_text_requests_ai(content: str) -> bool:
+    """ACCD-AI-TRIGGER-STRICT: require @AI token for non-personal rooms."""
+    import re
+    return bool(re.search(r"(?i)\B@ai\b|@ai\b", content or ""))
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from sqlalchemy import or_

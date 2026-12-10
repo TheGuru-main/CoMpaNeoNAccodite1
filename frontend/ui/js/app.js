@@ -967,6 +967,9 @@ async function openRoom(id) {
                     const me = currentUser && currentUser.id != null ? String(currentUser.id) : '';
                     const mine = !!(uid && me && uid === me);
                     // ACCD-4: never drop human rows
+                    /* ACCD-AI-HISTORY-DEC10 */
+                    var _role = String(m.role || m.sender_role || '').toLowerCase();
+                    var isAi = !!isAi || _role === 'ai' || _role === 'assistant' || m.is_ai === true;
                     appendMessage(isAi ? 'ai' : 'user', m.content || '');
                 }
             });
@@ -7151,3 +7154,63 @@ window.accdApplyAccountTheme = accdApplyAccountTheme;
   setTimeout(onScroll, 200);
   setTimeout(onScroll, 800);
 })();
+
+
+// ACCD-HOME-GREETING-DEC10
+function accdRenderHomeGreeting() {
+  try {
+    var host = document.getElementById("accdBottomGreeting");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "accdBottomGreeting";
+      host.className = "accd-bottom-greeting";
+      var hub = document.getElementById("homeHub") || document.getElementById("homeView") || document.body;
+      if (hub && hub.parentNode) hub.parentNode.insertBefore(host, hub.nextSibling);
+      else document.body.appendChild(host);
+    }
+    var name = (window.currentUser && (currentUser.full_name || currentUser.name || currentUser.phone)) || "there";
+    var h = new Date().getHours();
+    var sal = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+    host.textContent = sal + ", " + name + ". Accodite is ready — open a room or place knowledge on the grid.";
+    host.style.display = "block";
+  } catch (e) { console.warn("[greeting]", e); }
+}
+document.addEventListener("DOMContentLoaded", function () {
+  try { accdRenderHomeGreeting(); } catch (e) {}
+});
+
+
+// ACCD-AI-TRIGGER-DEC10: group rooms require @AI (or explicit slide-reply to AI)
+function accdShouldInvokeAI(text, room) {
+  text = String(text || "");
+  var t = text.toLowerCase();
+  if (/\B@ai\b/i.test(text) || t.indexOf("@ai") >= 0) return true;
+  // personal brainstorm may auto-invoke if server says so — FE still allows
+  var wt = (room && (room.workspace_type || room.type || room.kind)) || "";
+  wt = String(wt).toLowerCase();
+  if (wt === "personal_brainstorm" || wt === "personal" || wt === "brainstorm") return true;
+  return false;
+}
+
+
+// ACCD-AI-PERSIST-DEC10
+async function accdPersistAiMessage(roomId, content, refId) {
+  content = String(content || "").trim();
+  if (!roomId || !content) return null;
+  try {
+    var headers = { "Content-Type": "application/json" };
+    if (typeof token === "function") headers.Authorization = "Bearer " + token();
+    else if (window.authToken) headers.Authorization = "Bearer " + window.authToken;
+    var res = await fetch("/rooms/" + encodeURIComponent(roomId) + "/messages/ai", {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify({ content: content, text: content, ref_message_id: refId || null }),
+    });
+    if (!res.ok) throw new Error("persist " + res.status);
+    return await res.json();
+  } catch (e) {
+    console.warn("[ACCD-AI-PERSIST]", e);
+    return null;
+  }
+}
+window.accdPersistAiMessage = accdPersistAiMessage;

@@ -1,5 +1,6 @@
 from __future__ import annotations
 import re
+from tokenizer.token_words import split_words, token_word
 
 import os
 import json
@@ -361,114 +362,6 @@ def collect_training_data(
 EMBED_ROWS = int(__import__("os").environ.get("ACCD_EMBED_ROWS", "0"))  # 0 = open-chain only; no fixed 8192
 
 
-def letter_chain_id(token_str: str, lang: str = "en") -> int:
-    """
-    Training path only (not phone/placement uID).
-
-    1) uid_sequence = ordered letter/digit-marker indexes (0 = letter a; zeros kept).
-    2) embed fingerprint = stable hash(tuple(seq)) — NOT int(serialize_uid).
-    3) chain_to_row maps fingerprint into rows [4, embed_rows) so specials 0..3 stay free.
-
-    Placement / phone formatting must not be used here.
-    """
-    if not token_str or not str(token_str).strip():
-        return -1
-    try:
-        from tokenizer import (
-            uid_sequence,
-            normalize_lexical_token,
-            normalize_lang,
-        )
-    except ImportError:
-        try:
-            from tokenizer.tokenizer import (
-                uid_sequence,
-                normalize_lexical_token,
-                normalize_lang,
-            )
-        except ImportError:
-            return -1
-    code = normalize_lang(lang)
-    norm = normalize_lexical_token(str(token_str), code)
-    if not norm:
-        return -1
-    # Prefer full identity chain (letters + digit markers + symbol uids).
-    # Same units content_place / tokenizer use; embed row stays chain fingerprint.
-    seq = None
-    try:
-        from tokenizer import uid_chain as _uid_chain  # type: ignore
-    except Exception:
-        try:
-            from tokenizer.tokenizer import uid_chain as _uid_chain
-        except Exception:
-            _uid_chain = None
-    if _uid_chain is not None:
-        try:
-            raw = _uid_chain(norm, code)
-            # fingerprint must be hashable ints: markers "001"→1, "-147"→147, "u8364"→8364
-            seq = []
-            for u in raw or []:
-                if isinstance(u, int):
-                    seq.append(int(u))
-                else:
-                    s = str(u)
-                    if s.startswith("u") and s[1:].isdigit():
-                        seq.append(int(s[1:]))
-                    elif s.lstrip("-").isdigit():
-                        seq.append(abs(int(s)))
-                    elif len(s) == 3 and s.isdigit():
-                        seq.append(int(s))
-                    else:
-                        seq.append(hash(s) & 0x7FFFFFFF)
-            seq = tuple(seq) if seq else None
-        except Exception:
-            seq = None
-    if not seq:
-        seq = uid_sequence(norm, code)
-    if not seq:
-        # symbol-only fallback: hash codepoints, still training-only
-        seq = tuple(ord(ch) & 0xFFFF for ch in norm)
-    else:
-        seq = tuple(int(x) for x in seq)
-    # stable hash independent of PYTHONHASHSEED
-    h = 0
-    for x in seq:
-        h = (h * 131 + (int(x) + 1)) & 0x7FFFFFFFFFFFFFFF
-    return h if h > 0 else 4
-
-
-def chain_to_row(chain_id: int, embed_rows: int = EMBED_ROWS) -> int:
-    """
-    Training embed seat only (chain identity → row). Not GSP start_row.
-    Rows 0..3 = named specials (<pad>, <unk>, <start>, <end>).
-    Content spans 4 .. embed_rows-1  (addition of +4 at the front of the usable grid).
-    """
-    er = max(8, int(embed_rows))
-    usable = er - 4  # cross content span
-    if chain_id is None or int(chain_id) < 0:
-        return 1  # unk seat when caller passed failure signal
-    cid = int(chain_id)
-    return 4 + (cid % usable)
-
-
-
-
-
-# removed duplicate def build_vocab
-
-# ============================================================================
-# TOKEN ENCODING
-# ============================================================================
-
-
-# removed duplicate def encode_records
-
-# ============================================================================
-# BATCH GENERATOR
-# ============================================================================
-
-
-# ACCD-LANG-IDS-BATCH
 _LANG_TO_ID = {"unk": 0, "en": 1, "yo": 2, "fr": 3, "ha": 4, "ig": 5, "pcm": 6, "code": 7}
 
 def lang_code_to_id(lang: str, n_langs: int = 32) -> int:
@@ -1506,43 +1399,9 @@ _ACCD_OPEN = {
     "content_tensor_base": 0,  # training tokens: seat s -> tensor s
 }
 
-def _accd_bind_special_tensors():
-    """Specials = hardcoded 0000-0004 only. Local index 0-4 in special emb — NOT content rows."""
-    st = {m: i for i, m in enumerate(["0000", "0001", "0002", "0003", "0004"])}
-    _ACCD_OPEN["special_tensor"] = st
-    _ACCD_OPEN["special_only"] = True
-    return st
 
 
-def _accd_probe_seat(preferred=None):
-    occ = _ACCD_OPEN["occupied"]
-    if preferred is not None:
-        pref = int(preferred)
-        if pref >= 0 and pref not in occ:
-            occ.add(pref)
-            if pref >= _ACCD_OPEN["next_id"]:
-                _ACCD_OPEN["next_id"] = pref + 1
-            return pref
-    n = max(0, int(_ACCD_OPEN["next_id"]))
-    while n in occ:
-        n += 1
-    occ.add(n)
-    _ACCD_OPEN["next_id"] = n + 1
-    return n
 
-def _accd_seat_unit(identity, *, kind, surface, id_index=None, preferred=None):
-    key = identity if isinstance(identity, str) else int(identity)
-    if key in _ACCD_OPEN["uid_to_embed"]:
-        return _ACCD_OPEN["uid_to_embed"][key]
-    seat = _accd_probe_seat(preferred if preferred is not None else id_index)
-    _ACCD_OPEN["uid_to_embed"][key] = seat
-    _ACCD_OPEN["embed_meta"][seat] = {
-        "kind": kind,
-        "identity": key,
-        "surface": surface,
-        "id_index": id_index,
-    }
-    return seat
 
 def _accd_import_tokenizer():
     try:
@@ -1558,154 +1417,9 @@ def _accd_import_tokenizer():
 def _accd_content_tensor(seat: int) -> int:
     return int(_ACCD_OPEN["content_tensor_base"]) + int(seat)
 
-def _accd_special_tensor(marker: str) -> int:
-    st = _ACCD_OPEN.get("special_tensor")
-    if not st:
-        st = _accd_bind_special_tensors()
-    return int(st[marker])
 
-def _accd_seed_singular_units():
-    T = _accd_import_tokenizer()
-    alphabets = {}
-    if T is not None:
-        alphabets = getattr(T, "ALPHABETS", None) or getattr(T, "LANGUAGE_ALPHABETS", None) or {}
-    if not isinstance(alphabets, dict) or not alphabets:
-        alphabets = {"en": "abcdefghijklmnopqrstuvwxyz"}
 
-    # 1) languages — a index 0 → content seat 0
-    for lang, alpha in alphabets.items():
-        if not isinstance(alpha, str):
-            continue
-        seen = set()
-        for i, ch in enumerate(alpha):
-            if ch in seen:
-                continue
-            seen.add(ch)
-            if lang in ("en", "default"):
-                ident, pref = int(i), int(i)
-            else:
-                ident, pref = f"{lang}:{i}:{ch}", None
-            _accd_seat_unit(ident, kind="lang", surface=ch, id_index=int(i), preferred=pref)
 
-    # 2) code symbols — positive face seats after langs/digits
-    markers = []
-    if T is not None:
-        for name in ("CODE_SYMBOL_MARKERS", "SYMBOL_MARKERS", "NEGATIVE_MARKERS", "SYMBOL_UIDS"):
-            v = getattr(T, name, None)
-            if isinstance(v, dict) and v:
-                markers = list(v.items())
-                break
-            if isinstance(v, (list, tuple)) and v:
-                markers = [(m, m) for m in v]
-                break
-    if not markers:
-        syms = list(r"{}[]()<>+-*/%=&|^~!?:;@#$'\"`.,")
-        markers = [(-(100 + i), ch) for i, ch in enumerate(syms)]
-    special_ids = set(_ACCD_OPEN["special_id"])
-    for mid, surface in markers:
-        try:
-            neg = int(mid)
-        except Exception:
-            neg = -(abs(hash(str(mid)) % 100000) + 1)
-        if neg >= 0:
-            neg = -abs(neg) if neg != 0 else -1
-        ident = f"sym:{neg}"
-        if ident in special_ids or f"{abs(neg):04d}" in special_ids:
-            continue
-        _accd_seat_unit(ident, kind="code", surface=str(surface), id_index=neg, preferred=None)
-
-    # 3) numbers
-    digit_markers = {}
-    if T is not None:
-        digit_markers = getattr(T, "DIGIT_MARKERS", None) or {}
-    if not isinstance(digit_markers, dict) or not digit_markers:
-        digit_markers = {str(d): f"{d:03d}" for d in range(10)}
-    for d, marker in digit_markers.items():
-        m = str(marker)
-        if m in special_ids:
-            m = f"dig:{m}"
-        ident = m if str(m).startswith("dig:") else f"dig:{m}"
-        _accd_seat_unit(
-            ident, kind="number", surface=str(d),
-            id_index=int(d) if str(d).isdigit() else None, preferred=None,
-        )
-    print("[open_chain] content singular next_id=", _ACCD_OPEN["next_id"])
-
-def _accd_units_for_token(token_str, lang="en"):
-    T = _accd_import_tokenizer()
-    s = str(token_str or "").strip()
-    if not s:
-        return []
-    code = "en"
-    if T is not None and hasattr(T, "normalize_lang"):
-        try:
-            code = T.normalize_lang(lang)
-        except Exception:
-            code = lang or "en"
-    norm = s
-    if T is not None and hasattr(T, "normalize_lexical_token"):
-        try:
-            norm = T.normalize_lexical_token(s, code) or s
-        except Exception:
-            norm = s
-    raw = None
-    if T is not None:
-        fn = getattr(T, "uid_chain", None) or getattr(T, "uid_sequence", None)
-        if callable(fn):
-            try:
-                raw = fn(norm, code)
-            except Exception:
-                raw = None
-    units = []
-    if raw:
-        for u in raw:
-            if isinstance(u, int):
-                units.append((f"sym:{u}", str(u)) if u < 0 else (int(u), str(u)))
-            else:
-                ss = str(u)
-                if ss in _ACCD_OPEN["special_id"]:
-                    continue
-                if ss.startswith("-") and ss[1:].isdigit():
-                    units.append((f"sym:{ss}", ss))
-                elif ss.isdigit() and len(ss) == 3:
-                    units.append((f"dig:{ss}", ss))
-                elif ss.startswith("u") and ss[1:].isdigit():
-                    units.append((f"sym:-{ss[1:]}", ss))
-                else:
-                    try:
-                        units.append((int(ss), ss))
-                    except Exception:
-                        units.append((f"raw:{ss}", ss))
-        return units
-    alpha = "abcdefghijklmnopqrstuvwxyz"
-    if T is not None and hasattr(T, "alphabet_for"):
-        try:
-            alpha = T.alphabet_for(code) or alpha
-        except Exception:
-            pass
-    for ch in norm:
-        if ch.isdigit():
-            units.append((f"dig:{int(ch):03d}", ch))
-        elif ch.lower() in alpha:
-            units.append((int(alpha.index(ch.lower())), ch))
-        else:
-            units.append((f"sym:-{ord(ch)}", ch))
-    return units
-
-def _accd_register_chain(uids):
-    parts = []
-    for u in uids:
-        if isinstance(u, int):
-            parts.append(str(u))
-        else:
-            parts.append(str(u).replace("sym:", "").replace("dig:", ""))
-    key = "_".join(parts)
-    if key in _ACCD_OPEN["chain_to_embed"]:
-        return key, _ACCD_OPEN["chain_to_embed"][key]
-    seat = _accd_probe_seat(None)
-    _ACCD_OPEN["chain_to_embed"][key] = seat
-    _ACCD_OPEN["embed_meta"][seat] = {"kind": "chain", "key": key, "uids": list(uids)}
-    return key, seat
 
 def letter_chain_id(token_str: str, lang: str = "en") -> int:
     """Content seat for chain (>2 units) or last unit. Not a special marker."""
@@ -1812,20 +1526,6 @@ def _accd_probe_seat(preferred=None):
     _ACCD_OPEN["next_id"] = n + 1
     return n
 
-def _accd_register_chain(uids):
-    parts = []
-    for u in uids:
-        if isinstance(u, int):
-            parts.append(str(u))
-        else:
-            parts.append(str(u).replace("sym:", "").replace("dig:", "").replace("u:", ""))
-    key = "_".join(parts)
-    if key in _ACCD_OPEN["chain_to_embed"]:
-        return key, _ACCD_OPEN["chain_to_embed"][key]
-    seat = _accd_probe_seat(None)
-    _ACCD_OPEN["chain_to_embed"][key] = seat
-    _ACCD_OPEN.setdefault("embed_meta", {})[seat] = {"kind": "chain", "surface": key}
-    return key, seat
 
 def _accd_bind_special_tensors():
     base = int(_ACCD_OPEN.get("next_id") or 0)
@@ -2074,17 +1774,10 @@ def build_vocab(records, embed_rows=None):
             toks = rec.get("tokens") or []
         else:
             toks = []
-        words = []
-        if toks:
-            for t in toks:
-                if isinstance(t, dict):
-                    w = t.get("normalized") or t.get("original") or t.get("token") or ""
-                else:
-                    w = str(t)
-                if w.strip():
-                    words.append(w.strip())
+        words = [token_word(t) if isinstance(t, dict) else str(t).strip() for t in toks]
+        words = [w for w in words if w]
         if not words and text:
-            words = [w for w in str(text).replace("\n", " ").split() if w]
+            words = split_words(text, lang)
         for w in words:
             row = _accd_bind_surface(w, lang)
             key = w.lower()
@@ -2122,17 +1815,10 @@ def encode_records(records, vocab, embed_rows=None):
         if isinstance(rec, dict):
             text = rec.get("text") or rec.get("content") or ""
             toks = rec.get("tokens") or []
-        words = []
-        if toks:
-            for t in toks:
-                if isinstance(t, dict):
-                    w = t.get("normalized") or t.get("original") or t.get("token") or ""
-                else:
-                    w = str(t)
-                if str(w).strip():
-                    words.append(str(w).strip())
+        words = [token_word(t) if isinstance(t, dict) else str(t).strip() for t in toks]
+        words = [w for w in words if w]
         if not words and text:
-            words = [w for w in str(text).replace("\n", " ").split() if w]
+            words = split_words(text, lang)
         ids = [start]
         ident = ["0003"]
         for w in words:

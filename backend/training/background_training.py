@@ -284,7 +284,7 @@ def collect_memorygrid_texts(grid=None) -> List[str]:
         _docs = val
         break
     if _docs is None:
-        return 0
+        return []
     _iter = _docs.values() if hasattr(_docs, "values") else _docs
     for document in _iter:
 
@@ -445,144 +445,6 @@ def get_unique_words_count() -> int:
 
 # ============================================================================
 # VOCABULARY
-# ============================================================================
-
-def build_vocab(
-    texts: List[str],
-) -> Tuple[
-    Dict[str, int],
-    Dict[int, str],
-]:
-    """
-    Build the model vocabulary from MemoryGrid content.
-
-    Both stem and original token forms are retained.
-    """
-
-    vocab: Dict[str, int] = {
-        "<pad>": 0,
-        "<unk>": 1,
-        "<start>": 2,
-        "<end>": 3,
-    }
-
-    reverse: Dict[int, str] = {
-        0: "<pad>",
-        1: "<unk>",
-        2: "<start>",
-        3: "<end>",
-    }
-
-    for text in texts:
-
-        lang = detect_lang(text)
-
-        tokens = tokenize(
-            text,
-            lang,
-        )
-
-        for token in tokens:
-
-            stem = token.get(
-                "stem",
-                "",
-            )
-
-            original = token.get(
-                "original",
-                "",
-            )
-
-            for word in (
-                stem,
-                original,
-            ):
-
-                if not word:
-                    continue
-
-                if word not in vocab:
-
-                    token_id = len(vocab)
-
-                    vocab[word] = token_id
-                    reverse[token_id] = word
-
-    return vocab, reverse
-
-
-# ============================================================================
-# ENCODE MEMORY GRID
-# ============================================================================
-
-def encode_texts(
-    texts: List[str],
-    vocab: Dict[str, int],
-) -> List[List[int]]:
-    """
-    Encode MemoryGrid documents into model training sequences.
-
-    Tokenization remains multilingual and synchronized with tokenizer.py.
-    """
-
-    encoded: List[List[int]] = []
-
-    for text in texts:
-
-        lang = detect_lang(text)
-
-        tokens = tokenize(
-            text,
-            lang,
-        )
-
-        ids: List[int] = [
-            vocab["<start>"]
-        ]
-
-        for token in tokens:
-
-            stem = token.get(
-                "stem",
-                "",
-            )
-
-            original = token.get(
-                "original",
-                "",
-            )
-
-            if stem in vocab:
-
-                ids.append(
-                    vocab[stem]
-                )
-
-            elif original in vocab:
-
-                ids.append(
-                    vocab[original]
-                )
-
-            else:
-
-                ids.append(
-                    vocab["<unk>"]
-                )
-
-        ids.append(
-            vocab["<end>"]
-        )
-
-        if len(ids) > 2:
-            encoded.append(ids)
-
-    return encoded
-
-
-# ============================================================================
-# BATCH GENERATOR
 # ============================================================================
 
 def get_batch(
@@ -1324,28 +1186,3 @@ def _accd_publish_owner_lora(owner_kind, owner_id, adapter_path, version=1):
 
 
 # ACCD-WIRE-LORA-INSTANCE (org + regular user)
-def _accd_publish_owner_lora(owner_kind, owner_id, model_filename, version=1):
-    """Publish instance adapter for org OR user. Does not touch platform base weights."""
-    kind = str(owner_kind or "").strip().lower()
-    if kind not in ("org", "user") or not owner_id:
-        return None
-    path = str(model_filename or "")
-    if not path:
-        return None
-    try:
-        from pathlib import Path as _P
-        if not _P(path).is_file():
-            print("[lora] missing", path)
-            return None
-        from model.lora_cache import publish_instance_adapter
-        meta = publish_instance_adapter(kind, str(owner_id), path, int(version))
-        print("[lora] published", kind, owner_id, meta)
-        return meta
-    except Exception as e:
-        print("[lora] publish skip", type(e).__name__, e)
-        return None
-
-def _accd_publish_owner_lora(owner_kind, owner_id, model_filename, version=1):
-    """Back-compat alias — supports org and user."""
-    return _accd_publish_owner_lora(owner_kind, owner_id, model_filename, version=version)
-

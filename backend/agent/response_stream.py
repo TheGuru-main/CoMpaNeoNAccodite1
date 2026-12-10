@@ -30,6 +30,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
+from tokenizer.token_words import split_words, token_word
 from typing import AsyncGenerator, Optional, Dict, Any
 
 import torch
@@ -619,109 +620,6 @@ async def stream_response(
 # Existing ResponseContext / make_event / cancellation contracts remain.
 # ============================================================================
 
-def _accd_apply_repetition_penalty(
-    logits,
-    generated_ids,
-    penalty: float,
-):
-    if penalty <= 1.0 or not generated_ids:
-        return logits
-
-    result = logits.clone()
-
-    for token_id in set(generated_ids):
-        value = result[token_id]
-
-        if value < 0:
-            result[token_id] = value * penalty
-        else:
-            result[token_id] = value / penalty
-
-    return result
-
-
-def _accd_top_k_filter(
-    logits,
-    top_k: int,
-):
-    if top_k <= 0:
-        return logits
-
-    top_k = min(
-        int(top_k),
-        logits.shape[-1],
-    )
-
-    values, _ = torch.topk(
-        logits,
-        top_k,
-    )
-
-    threshold = values[-1]
-
-    return torch.where(
-        logits < threshold,
-        torch.full_like(
-            logits,
-            float("-inf"),
-        ),
-        logits,
-    )
-
-
-def _accd_top_p_filter(
-    logits,
-    top_p: float,
-):
-    if top_p >= 1.0:
-        return logits
-
-    top_p = max(
-        float(top_p),
-        0.05,
-    )
-
-    sorted_logits, sorted_indices = torch.sort(
-        logits,
-        descending=True,
-    )
-
-    sorted_probs = F.softmax(
-        sorted_logits,
-        dim=-1,
-    )
-
-    cumulative_probs = torch.cumsum(
-        sorted_probs,
-        dim=-1,
-    )
-
-    remove_mask = (
-        cumulative_probs > top_p
-    )
-
-    # Keep at least the most probable token.
-    remove_mask[0] = False
-
-    sorted_logits = sorted_logits.masked_fill(
-        remove_mask,
-        float("-inf"),
-    )
-
-    filtered = torch.full_like(
-        logits,
-        float("-inf"),
-    )
-
-    filtered.scatter_(
-        0,
-        sorted_indices,
-        sorted_logits,
-    )
-
-    return filtered
-
-
 def _accd_render_stream_text(tokens) -> str:
     """Join tokens without inserting spaces before common closing punctuation."""
     result = ""
@@ -1015,62 +913,6 @@ print(
 
 print("[ACCD-STREAM-R2-TEXT] encode clamp + decode")
 
-# ACCD-ENCODE-FINAL-STABLE — sole runtime encode/decode for stream
-def encode_prompt_DEAD_0(text, vocab, lang="en"):
-    try:
-        from tokenizer import tokenize, normalize_lang as _nl
-        lang = _nl(lang or "en")
-        tokens = tokenize(text, lang) or []
-    except Exception:
-        tokens = [{"normalized": w, "original": w, "stem": w} for w in str(text or "").split()]
-    def _id(*keys, default=1):
-        for k in keys:
-            if k in vocab:
-                try:
-                    return int(vocab[k])
-                except Exception:
-                    pass
-        return int(default)
-    try:
-        V = max(int(v) for v in vocab.values() if isinstance(v, (int, float))) + 1
-    except Exception:
-        V = max(len(vocab), 8)
-    def _clamp(i):
-        try:
-            i = int(i)
-        except Exception:
-            return _id("0001", "<unk>", default=1) % max(V, 1)
-        if i < 0:
-            i = abs(i) % max(V, 1)
-        if i >= V:
-            i = i % max(V, 1)
-        return i
-    start_id = _clamp(_id("0003", "<start>", "start", default=2))
-    end_id = _clamp(_id("0004", "<end>", "end", default=3))
-    unk_id = _clamp(_id("0001", "<unk>", "unk", default=1))
-    ids = [start_id]
-    for token in tokens:
-        if not isinstance(token, dict):
-            continue
-        word = str(token.get("stem") or token.get("normalized") or token.get("original") or "").strip()
-        if not word:
-            continue
-        row = None
-        for key in (word, word.lower()):
-            if key in vocab:
-                try:
-                    row = int(vocab[key])
-                    break
-                except Exception:
-                    pass
-        if row is None:
-            for ch in word.lower():
-                ids.append(_clamp(vocab[ch]) if ch in vocab else unk_id)
-            continue
-        ids.append(_clamp(row))
-    ids.append(end_id)
-    return ids if len(ids) >= 2 else [start_id, end_id]
-
 def decode_token(token_id, reverse, vocab):
     try:
         token_id = int(token_id)
@@ -1149,7 +991,7 @@ def encode_prompt(text, vocab, lang="en", max_len=4096):
         lang = _nl(lang or "en")
         tokens = tokenize(text, lang) or []
     except Exception:
-        tokens = [{"normalized": w, "original": w, "stem": w} for w in str(text or "").split()]
+        tokens = [{"normalized": w, "original": w, "stem": w} for w in split_words(text, lang)]
     def _id(*keys, default=1):
         for k in keys:
             if k in vocab:
@@ -1180,12 +1022,7 @@ def encode_prompt(text, vocab, lang="en", max_len=4096):
         if not isinstance(token, dict):
             continue
         # TRAIN-SEAT order: original / normalized before stem
-        word = str(
-            token.get("original")
-            or token.get("normalized")
-            or token.get("stem")
-            or ""
-        ).strip()
+        word = token_word(token)
         if not word:
             continue
         row = None

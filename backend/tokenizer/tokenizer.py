@@ -2651,8 +2651,6 @@ def _accd_init_band_seat():
     }
     # Physical/logical bases: word band starts after all unit face ids
     WORD_BASE = unit_max + 1
-    if WORD_BASE < 10_000:
-        WORD_BASE = 10_000  # clear gap above current \~1331 face
     # 27-digit TOTAL; word seats use span inside it
     TOTAL_SEATS = 10**27 - 1
     WORD_SPAN = TOTAL_SEATS - WORD_BASE
@@ -2778,7 +2776,7 @@ def _accd_fnv_hash_out(units) -> int:
     for u in units:
         h ^= (abs(int(u)) + 1) & 0xFFFFFFFF
         h = (h * 16777619) & 0xFFFFFFFFFFFFFFFF
-    base = int(ACCD_FACE.get("WORD_BASE") or 10000)
+    base = int(ACCD_FACE.get("WORD_BASE") or ACCD_FACE.get("next_id") or 1)
     span = max(1, int(ACCD_MAX_SEAT) - base)
     return int(base + (h % span))
 
@@ -2818,8 +2816,8 @@ def face_seat_resolve(units, surface: str = "", lang: str = "en", bound=None) ->
         seat = _accd_fnv_hash_out(us + [ord(c) & 255 for c in surface[:8]])
         if seat == int(info["seat"]) or bound.get(seat) not in (None, surface):
             # second probe
-            seat = int(ACCD_FACE.get("WORD_BASE") or 10000) + (
-                (seat + face_L(lang)) % max(1, ACCD_MAX_SEAT - int(ACCD_FACE.get("WORD_BASE") or 10000))
+            seat = int(ACCD_FACE.get("WORD_BASE") or ACCD_FACE.get("next_id") or 1) + (
+                (seat + face_L(lang)) % max(1, ACCD_MAX_SEAT - int(ACCD_FACE.get("WORD_BASE") or ACCD_FACE.get("next_id") or 1))
             )
         path = "shift"
         markers.append(ACCD_OUT_SHIFT)

@@ -241,37 +241,7 @@
       createDoc();
     };
 
-    var _ns = document.getElementById("gspNewSheet");
-    if (_ns && !_ns.dataset.bound) {
-      _ns.dataset.bound = "1";
-      _ns.onclick = function () {
-        // ACCD-ABC-AUTHORITY: only SheetS creates new grid faces
-        if (state.kind === "dbase") {
-          alert("DBase is singular — one face. Use Place for records. Create extra faces in SheetS.");
-          return;
-        }
-        if (state.kind === "collabsheet") {
-          alert("CollabSheet opens sheets from SheetS — create the sheet in SheetS first.");
-          return;
-        }
-        if (state.kind !== "sheets") {
-          alert("New sheet faces only in SheetS");
-          return;
-        }
-        var name = prompt("Unique sheet name (letter start)");
-        if (!name) return;
-        name = String(name).trim();
-        if (!/^[A-Za-z]/.test(name)) { alert("Sheet name must start with a letter"); return; }
-        state.data = state.data || { sheets: {}, active_sheet: "Sheet1" };
-        state.data.sheets = state.data.sheets || {};
-        if (state.data.sheets[name]) { alert("Sheet already exists"); return; }
-        state.data.sheets[name] = { cells: {}, n_rows: 64, n_cols: 1331, face: "gsp" };
-        state.data.active_sheet = name;
-        state.sheetName = name;
-        try { paintSheetTabs(); } catch (e) {}
-        renderSheet();
-      };
-    }
+    try { accdBindNewSheetButton(); } catch (e) { console.warn("new sheet bind", e); }
 
 
     function setPendingMedia(file, mediaType) {
@@ -456,6 +426,44 @@
       ns.style.display = show ? "" : "none";
       ns.title = show ? "New SheetS face (1331×64)" : "Sheet faces only in SheetS";
     }
+  }
+
+  
+  function accdNewSheetAuthorityClick() {
+    // ACCD-ABC-AUTHORITY: SheetS only creates faces
+    if (state.kind === "dbase") {
+      alert("DBase is singular — one 1331×64 face. Use Place for records. Extra faces live in SheetS.");
+      return;
+    }
+    if (state.kind === "collabsheet") {
+      alert("CollabSheet opens sheets from SheetS. Create the sheet in SheetS first.");
+      return;
+    }
+    if (state.kind !== "sheets") {
+      alert("New sheet faces only in SheetS");
+      return;
+    }
+    var name = prompt("Unique sheet name (letter start)");
+    if (!name) return;
+    name = String(name).trim();
+    if (!/^[A-Za-z]/.test(name)) { alert("Sheet name must start with a letter"); return; }
+    state.data = state.data || { sheets: {}, active_sheet: "Sheet1" };
+    state.data.sheets = state.data.sheets || {};
+    if (state.data.sheets[name]) { alert("Sheet already exists"); return; }
+    state.nRows = 64;
+    state.nCols = 1331;
+    state.data.sheets[name] = { cells: {}, n_rows: 64, n_cols: 1331, face: "gsp" };
+    state.data.active_sheet = name;
+    state.sheetName = name;
+    try { paintSheetTabs(); } catch (e) {}
+    try { renderSheet(); } catch (e) {}
+  }
+  function accdBindNewSheetButton() {
+    var ns = document.getElementById("gspNewSheet");
+    if (!ns) return;
+    ns.onclick = accdNewSheetAuthorityClick;
+    ns.style.display = state.kind === "sheets" ? "" : "none";
+    ns.title = state.kind === "sheets" ? "New SheetS face (1331×64)" : "Sheet faces only in SheetS";
   }
 
   function openKind(kind) {

@@ -969,7 +969,7 @@ async function openRoom(id) {
                     // ACCD-4: never drop human rows
                     /* ACCD-AI-HISTORY-DEC10 */
                     var _role = String(m.role || m.sender_role || '').toLowerCase();
-                    var isAi = !!isAi || _role === 'ai' || _role === 'assistant' || m.is_ai === true;
+                    isAi = !!(typeof isAi !== 'undefined' && isAi) || _role === 'ai' || _role === 'assistant' || m.is_ai === true;
                     appendMessage(isAi ? 'ai' : 'user', m.content || '');
                 }
             });

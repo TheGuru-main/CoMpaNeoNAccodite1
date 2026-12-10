@@ -1421,36 +1421,7 @@ def _accd_content_tensor(seat: int) -> int:
 
 
 
-def letter_chain_id(token_str: str, lang: str = "en") -> int:
-    """Content seat for chain (>2 units) or last unit. Not a special marker."""
-    units = _accd_units_for_token(token_str, lang)
-    if not units:
-        return -1
-    uids = []
-    for ident, surface in units:
-        if isinstance(ident, int) and ident >= 0:
-            _accd_seat_unit(ident, kind="lang", surface=surface, id_index=ident, preferred=ident)
-            uids.append(ident)
-        else:
-            kind = "code" if str(ident).startswith("sym:") else "number"
-            _accd_seat_unit(ident, kind=kind, surface=surface, id_index=None, preferred=None)
-            uids.append(ident)
-    if len(uids) > 2:
-        _key, seat = _accd_register_chain(uids)
-        return int(seat)
-    last = uids[-1]
-    return int(_ACCD_OPEN["uid_to_embed"].get(last, -1))
 
-def chain_to_row(chain_id: int, embed_rows: int = None) -> int:
-    if chain_id is None or int(chain_id) < 0:
-        return _accd_special_tensor("0001")  # unk tensor
-    return _accd_content_tensor(int(chain_id))
-
-
-# removed duplicate def build_vocab
-
-
-# removed duplicate def encode_records
 
 def _accd_unit_list_for_lang(lang, alpha_str):
     code = str(lang or "en").lower().split("-")[0]

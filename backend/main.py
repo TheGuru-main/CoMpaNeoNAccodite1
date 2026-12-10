@@ -491,157 +491,39 @@ except Exception as _accd_boot_err:
 def _accd_embed_rows() -> int:
     return max(8, int(os.environ.get("ACCD_EMBED_ROWS", "8192")))
 
-def _accd_token_to_row(token_str: str, lang: str = "en") -> int:
-    """Map surface token to embed row; train-compatible chain fingerprint."""
-    try:
-        from training.train import letter_chain_id, chain_to_row, EMBED_ROWS
-        cid = letter_chain_id(token_str, lang)
-        if cid is None or int(cid) < 0:
-            return int(tokenizer_vocab.get("<unk>", 1)) if tokenizer_vocab else 1
-        return int(chain_to_row(int(cid), int(os.environ.get("ACCD_EMBED_ROWS", EMBED_ROWS))))
-    except Exception:
-        pass
-    if not tokenizer_vocab:
-        return 1
-    if token_str in tokenizer_vocab:
-        return int(tokenizer_vocab[token_str])
-    return int(tokenizer_vocab.get("<unk>", 1))
 
 def encode_text(text: str, lang: str = "en") -> List[int]:
-    """Encode like train: each token → chain identity → embed row (not string-only vocab)."""
-    tokens = tokenize(text, lang)
-    tv = tokenizer_vocab or {}
-    start_id = int(tv.get("0003", tv.get("<start>", 2)))
-    end_id = int(tv.get("0004", tv.get("<end>", 3)))
-    ids = [start_id]
-    for t in tokens:
-        if not isinstance(t, dict):
-            continue
-        word = (t.get("stem") or t.get("original") or t.get("normalized") or "")
-        word = str(word).strip()
-        if not word:
-            continue
-        # Prefer chain→row (train). Vocab string hit is only a soft alias.
-        row = _accd_token_to_row(word, lang)
-        ids.append(int(row))
-    ids.append(end_id)
-    # Budget: leave room for generation inside model max context
+    """Delegate to response_stream.encode_prompt — single token→row path."""
     try:
-        max_ctx = int(os.environ.get("ACCD_MAX_CTX", "4096"))
-        gen_budget = int(os.environ.get("ACCD_GEN_BUDGET", "256"))
-        max_prompt = max(32, max_ctx - gen_budget)
-        if len(ids) > max_prompt:
-            # keep <start> + tail + <end>
-            core = ids[1:-1][-(max_prompt - 2):]
-            ids = [start_id] + core + [end_id]
-            print(f"[ACCD] encode_text truncated prompt_tokens={len(ids)} max_prompt={max_prompt}")
+        from agent.response_stream import encode_prompt as _ep
     except Exception:
-        pass
-    print(f"[ACCD] encode_text prompt_tokens={len(ids)}")
-    return ids
-
-
+        from response_stream import encode_prompt as _ep
+    vocab = globals().get("tokenizer_vocab") or globals().get("VOCAB") or {}
+    if not isinstance(vocab, dict) or not vocab:
+        try:
+            import json, os
+            from pathlib import Path as _P
+            for cand in (
+                os.environ.get("ACCD_VOCAB_PATH"),
+                str(_P(os.environ.get("ACCD_MODEL_DIR", "models")) / "tokenizer_vocab.json"),
+                "tokenizer_vocab.json",
+            ):
+                if cand and _P(cand).is_file():
+                    vocab = json.loads(_P(cand).read_text(encoding="utf-8"))
+                    break
+        except Exception:
+            vocab = {"<pad>": 0, "<unk>": 1, "<start>": 2, "<end>": 3}
+    seat_meta = None
+    if isinstance(vocab, dict):
+        seat_meta = vocab.get("seat_meta") or vocab.get("_seat_meta")
+        if seat_meta is None and globals().get("_ACCD_TRAIN_SEAT"):
+            seat_meta = globals().get("_ACCD_TRAIN_SEAT")
+    return list(_ep(text, vocab, lang=lang, seat_meta=seat_meta))
 
 
 def decode_ids(ids: List[int]) -> str:
     return ' '.join([reverse_vocab.get(i, '<unk>') for i in ids if i not in {0,2,3}])
 
-def get_context_from_memory_LEGACY_UNUSED(query: str) -> str:
-    # ACCD-A10-DEAD: was shared-grid; do not call: never invent empty grid for retrieval
-    """
-    Central retrieval before generate / stream:
-    shared MemoryGrid → GridCrawler root → context text.
-    Falls back to WordUnderstanding if crawl path fails.
-    """
-    q = (query or "").strip()
-    if not q:
-        return ""
-
-    # 1) Prefer package-level rooter (save/load + shared grid)
-    try:
-        try:
-            from memory.memory_grid import (
-                root_query_for_context,
-                get_process_grid,
-                load_grid,
-            )
-        except ImportError:
-            from memory_grid import (
-                root_query_for_context,
-                get_process_grid,
-                load_grid,
-            )
-        grid = get_process_grid()
-        if grid is not None and not getattr(grid, "documents", None):
-            try:
-                load_grid()
-            except Exception:
-                pass
-        ctx = root_query_for_context(q) or ""
-        if ctx.strip():
-            return ctx
-    except Exception as e:
-        print("[memory] root_query_for_context skipped:", type(e).__name__, e)
-
-    # 2) GridCrawler crawl_query on shared grid (correct API)
-    try:
-        try:
-            from grid_crawler import crawl_query
-        except ImportError:
-            from memory.grid_crawler import crawl_query
-        # ACCD-A3-INSTANCE-RAG: crawl tenant instance only (not platform seed grid)
-        grid = None
-        try:
-            from memory.instance_grid import load_instance_grid, resolve_instance_owner, crawl_instance_context
-            owner = resolve_instance_owner(
-                phone=str(os.environ.get("ACCD_RAG_PHONE") or ""),
-                org_phone=str(os.environ.get("ACCD_RAG_ORG_PHONE") or ""),
-                room_kind=str(os.environ.get("ACCD_RAG_ROOM_KIND") or ""),
-            )
-            # prefer explicit context string if crawl helper works
-            _ctx = crawl_instance_context(q, owner, lang="en", limit=32)
-            if _ctx:
-                return _ctx
-            grid = load_instance_grid(owner, create_if_missing=True)
-        except Exception as _ig:
-            print("[memory] instance RAG:", type(_ig).__name__, _ig)
-            grid = None
-        if grid is None:
-            grid = memory  # process grid may be instance-bound at request; not platform write
-        raw = crawl_query(grid, q, lang="en", limit=32)
-        candidates = []
-        if isinstance(raw, dict):
-            candidates = raw.get("candidates") or raw.get("full_query") or []
-        elif isinstance(raw, list):
-            candidates = raw
-        parts = []
-        seen = set()
-        for c in (candidates or [])[:32]:
-            if not isinstance(c, dict):
-                continue
-            doc_id = c.get("doc_id")
-            t = c.get("text") or c.get("original") or c.get("snippet") or ""
-            if doc_id is not None and hasattr(grid, "documents"):
-                doc = grid.documents.get(int(doc_id))
-                if isinstance(doc, dict) and doc.get("text"):
-                    t = doc["text"]
-            t = (t or "").strip()
-            if t and t not in seen:
-                seen.add(t)
-                parts.append(t[:800])
-        if parts:
-            return "\n\n".join(parts)
-    except Exception as e:
-        print("[memory] crawl_query skipped:", type(e).__name__, e)
-
-    # 3) Legacy word understanding on the same memory object
-    try:
-        wu = word_understanding.get_context(q)
-        if isinstance(wu, dict):
-            return (wu.get("context") or "") or ""
-        return (wu or "") if isinstance(wu, str) else ""
-    except Exception:
-        return ""
 
 def generate_from_prompt(prompt: str, max_len: int, temperature: float) -> str:
     try:

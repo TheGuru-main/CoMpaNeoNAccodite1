@@ -30,7 +30,25 @@ import asyncio
 import uuid
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
-from tokenizer.token_words import split_words, token_word
+try:
+    from tokenizer.token_words import split_words, token_word
+except Exception:
+    try:
+        from token_words import split_words, token_word
+    except Exception:
+        import re as _re_tw
+
+        def token_word(token):
+            if isinstance(token, dict):
+                for k in ("normalized", "original", "token", "stem"):
+                    if token.get(k):
+                        return str(token.get(k)).strip()
+                return ""
+            return str(token or "").strip()
+
+        def split_words(text, lang="en"):
+            return [w for w in _re_tw.findall(r"[A-Za-z0-9_]+|[^\sA-Za-z0-9_]", str(text or "")) if w.strip()]
+
 from typing import AsyncGenerator, Optional, Dict, Any
 
 import torch
@@ -654,248 +672,8 @@ def _accd_frontend_token(text: str) -> str:
     return f"#{value}#"
 
 
-async def _accd_response_generate_v2(
-    self,
-    prompt: str,
-    context: ResponseContext,
-    max_len: int = 256,
-    temperature: float = 0.7,
-    stream_delay: float = 0.0,
-    top_k: int = 40,
-    top_p: float = 0.95,
-    repetition_penalty: float = 1.05,
-) -> AsyncGenerator[Dict[str, Any], None]:
-
-    generated_ids = []
-    generated_text = []
-    self._stream_accum = ""
-
-    safe_temperature = max(
-        min(float(temperature), 2.0),
-        0.05,
-    )
-
-    try:
-
-        # ------------------------------------------------------------
-        # UNDERSTANDING
-        # ------------------------------------------------------------
-
-        yield activity_event(
-            context,
-            "understanding",
-        )
-
-        await asyncio.sleep(0)
-
-        # ------------------------------------------------------------
-        # RECALLING
-        # ------------------------------------------------------------
-
-        if cancellation.is_cancelled(
-            context.response_id
-        ):
-            yield make_event(
-                "cancelled",
-                context,
-            )
-            return
-
-        yield activity_event(
-            context,
-            "recalling",
-        )
-
-        await asyncio.sleep(0)
-
-        # ------------------------------------------------------------
-        # RETRIEVING
-        # ------------------------------------------------------------
-
-        if cancellation.is_cancelled(
-            context.response_id
-        ):
-            yield make_event(
-                "cancelled",
-                context,
-            )
-            return
-
-        yield activity_event(
-            context,
-            "retrieving",
-        )
-
-        await asyncio.sleep(0)
-
-        # ------------------------------------------------------------
-        # ANALYZING
-        # ------------------------------------------------------------
-
-        if cancellation.is_cancelled(
-            context.response_id
-        ):
-            yield make_event(
-                "cancelled",
-                context,
-            )
-            return
-
-        yield activity_event(
-            context,
-            "analyzing",
-        )
-
-        await asyncio.sleep(0)
-
-        # ------------------------------------------------------------
-        # PLANNING
-        # ------------------------------------------------------------
-
-        if cancellation.is_cancelled(
-            context.response_id
-        ):
-            yield make_event(
-                "cancelled",
-                context,
-            )
-            return
-
-        yield activity_event(
-            context,
-            "planning",
-        )
-
-        await asyncio.sleep(0)
-
-        # ------------------------------------------------------------
-        # GENERATING
-        # ------------------------------------------------------------
-
-        yield activity_event(
-            context,
-            "generating",
-        )
-
-        input_ids = encode_prompt(prompt, self.vocab, context.language)
-        if not input_ids:
-            input_ids = [self.vocab.get("<start>", 2)]
-        input_tensor = torch.tensor([input_ids], dtype=torch.long, device=self.device)
-        kv_cache: Dict[int, Dict[str, Any]] = {}
-        safe_temperature = max(min(float(temperature), 2.0), 0.05)
-
-        # Prefill once, then decode each new token through the existing KV cache.
-        with torch.inference_mode():
-            logits = self.model(input_tensor, kv_cache=kv_cache)[0, -1, :].clone()
-
-        for token_index in range(max(int(max_len), 1)):
-            if cancellation.is_cancelled(context.response_id):
-                yield make_event("cancelled", context, generated_tokens=len(generated_ids))
-                return
-            with torch.inference_mode():
-                next_id = _accd_fast_sample_next_token(
-                    logits,
-                    generated_ids,
-                    temperature=safe_temperature,
-                    top_k=top_k,
-                    top_p=top_p,
-                    repetition_penalty=repetition_penalty,
-                )
-            generated_ids.append(next_id)
-            if next_id == self.vocab.get("<end>", 3) or next_id == self.vocab.get("0004", 3):
-                break
-
-            token_text = decode_token(next_id, self.reverse, self.vocab)
-            if token_text is not None:
-                generated_text.append(token_text)
-                # ACCD-P2 O(1) append
-                if not hasattr(self, "_stream_accum"):
-                    rendered_text = _accd_append_token_text("", token_text)
-                else:
-                    rendered_text = _accd_append_token_text(getattr(self, "_stream_accum", ""), token_text)
-                self._stream_accum = rendered_text
-                yield make_event("token", context, text=token_text,
-                    display_token=_accd_frontend_token(token_text),
-                    token_index=token_index, token_id=next_id,
-                    stream_text=rendered_text, generated_tokens=len(generated_ids))
-                if stream_delay > 0:
-                    await asyncio.sleep(stream_delay)
-                else:
-                    await asyncio.sleep(0)
-
-            next_tensor = torch.tensor([[next_id]], dtype=torch.long, device=self.device)
-            with torch.inference_mode():
-                logits = self.model(next_tensor, kv_cache=kv_cache)[0, -1, :].clone()
-
-        # ------------------------------------------------------------
-        # COMPLETE
-        # ------------------------------------------------------------
-
-        final_text = _accd_render_stream_text(generated_text)
-        # ACCD-GO3-FT-RESPONSE-FILTER
-        try:
-            from agent.ft_response_filter import filter_response
-            final_text, _fti = filter_response(final_text or '', prompt=str(getattr(self, '_last_prompt', '') or ''), store=False)
-        except Exception:
-            try:
-                from ft_response_filter import filter_response
-                final_text, _fti = filter_response(final_text or '', store=False)
-            except Exception:
-                pass
-
-        yield activity_event(
-            context,
-            "complete",
-        )
-
-        yield make_event(
-            "complete",
-            context,
-
-            text=final_text,
-
-            stream_text=final_text,
-
-            generated_tokens=len(
-                generated_ids
-            ),
-
-            token_count=len(
-                generated_text
-            ),
-        )
-
-    except asyncio.CancelledError:
-
-        yield make_event(
-            "cancelled",
-            context,
-            generated_tokens=len(
-                generated_ids
-            ),
-        )
-
-    except Exception as exc:
-
-        yield make_event(
-            "error",
-            context,
-            error=str(exc),
-            generated_tokens=len(
-                generated_ids
-            ),
-        )
-
-    finally:
-
-        cancellation.clear(
-            context.response_id
-        )
-
 
 # Replace the class method after the original class definition.
-ResponseStream.generate = _accd_response_generate_v2
-
 print(
     "[ACCD-STREAM] ResponseStream V2 enabled"
 )
@@ -984,14 +762,42 @@ def _accd_fast_sample_next_token(
 
 print("[ACCD-P2-FAST-SAMPLE] topk then topp + O(1) append ready")
 
-# ACCD-P2-ENCODE-PARITY — override encode_prompt (last wins)
-def encode_prompt(text, vocab, lang="en", max_len=4096):
+
+def encode_prompt(text, vocab, lang="en", max_len=4096, seat_meta=None):
+    """Train/serve parity: split_words + vocab surface + face seat via logical_to_row."""
     try:
-        from tokenizer import tokenize, normalize_lang as _nl
-        lang = _nl(lang or "en")
-        tokens = tokenize(text, lang) or []
+        from tokenizer.token_words import split_words, token_word
     except Exception:
-        tokens = [{"normalized": w, "original": w, "stem": w} for w in split_words(text, lang)]
+        try:
+            from token_words import split_words, token_word
+        except Exception:
+            import re as _re
+
+            def token_word(token):
+                if isinstance(token, dict):
+                    for k in ("normalized", "original", "token", "stem"):
+                        if token.get(k):
+                            return str(token.get(k)).strip()
+                    return ""
+                return str(token or "").strip()
+
+            def split_words(text, lang="en"):
+                return [w for w in _re.findall(r"[A-Za-z0-9_]+|[^\sA-Za-z0-9_]", str(text or "")) if w.strip()]
+
+    try:
+        from tokenizer import normalize_lang as _nl
+        lang = _nl(lang or "en")
+    except Exception:
+        lang = (lang or "en")
+
+    words = split_words(text, lang)
+    if not words:
+        try:
+            from tokenizer import tokenize
+            words = [token_word(tok) for tok in (tokenize(text, lang) or []) if token_word(tok)]
+        except Exception:
+            words = []
+
     def _id(*keys, default=1):
         for k in keys:
             if k in vocab:
@@ -1000,10 +806,19 @@ def encode_prompt(text, vocab, lang="en", max_len=4096):
                 except Exception:
                     pass
         return int(default)
+
     try:
         V = max(int(v) for v in vocab.values() if isinstance(v, (int, float))) + 1
     except Exception:
         V = max(len(vocab), 8)
+
+    meta = seat_meta if isinstance(seat_meta, dict) else {}
+    if not meta and isinstance(vocab, dict):
+        meta = vocab.get("_seat_meta") or vocab.get("seat_meta") or {}
+    logical_to_row = {}
+    if isinstance(meta, dict):
+        logical_to_row = meta.get("logical_to_row") or meta.get("seat_to_row") or {}
+
     def _clamp(i):
         try:
             i = int(i)
@@ -1014,15 +829,36 @@ def encode_prompt(text, vocab, lang="en", max_len=4096):
         if i >= V:
             i = i % max(V, 1)
         return i
+
+    def _row_from_face(word):
+        try:
+            from tokenizer import face_encode_prompt_token
+            res = face_encode_prompt_token(word, lang)
+        except Exception:
+            return None
+        if isinstance(res, dict):
+            seat = res.get("seat")
+            if seat is None:
+                return None
+            if logical_to_row:
+                key = seat if seat in logical_to_row else str(seat)
+                if key in logical_to_row:
+                    return int(logical_to_row[key])
+                if str(key) in logical_to_row:
+                    return int(logical_to_row[str(key)])
+            try:
+                return int(seat)
+            except Exception:
+                return None
+        if isinstance(res, (int, float)):
+            return int(res)
+        return None
+
     start_id = _clamp(_id("0003", "<start>", "start", default=2))
     end_id = _clamp(_id("0004", "<end>", "end", default=3))
     unk_id = _clamp(_id("0001", "<unk>", "unk", default=1))
     body = []
-    for token in tokens:
-        if not isinstance(token, dict):
-            continue
-        # TRAIN-SEAT order: original / normalized before stem
-        word = token_word(token)
+    for word in words:
         if not word:
             continue
         row = None
@@ -1034,20 +870,22 @@ def encode_prompt(text, vocab, lang="en", max_len=4096):
                 except Exception:
                     pass
         if row is None:
-            try:
-                from tokenizer import face_encode_prompt_token
-                row = face_encode_prompt_token(word, lang)
-            except Exception:
-                row = None
+            row = _row_from_face(word)
         if row is None:
-            for ch in word.lower():
-                body.append(_clamp(vocab[ch]) if ch in vocab else unk_id)
+            for ch in word:
+                if ch in vocab:
+                    try:
+                        body.append(_clamp(int(vocab[ch])))
+                        continue
+                    except Exception:
+                        pass
+                body.append(unk_id)
             continue
         body.append(_clamp(row))
+
     ml = max(8, int(max_len or 4096))
     if len(body) > ml - 2:
         body = body[-(ml - 2):]
     ids = [start_id] + body + [end_id]
     return ids if len(ids) >= 2 else [start_id, end_id]
 
-print("[ACCD-P2-ENCODE-PARITY] original/normalized first + max_len + face OOV")

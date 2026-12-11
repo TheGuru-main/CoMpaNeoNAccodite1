@@ -635,24 +635,75 @@ async function api(path, method, body) {
     }
   }
 
+  function updateVscodeStatus() {
+    var bar = $("vscodeStatusBar");
+    if (!bar) {
+      var mon = $("monacoContainer");
+      if (!mon || !mon.parentNode) return;
+      bar = document.createElement("div");
+      bar.id = "vscodeStatusBar";
+      bar.style.cssText = "flex:0 0 22px;display:flex;align-items:center;gap:12px;padding:0 10px;background:#007acc;color:#ffffff;font-size:11px;font-family:ui-monospace,Menlo,monospace;user-select:none;";
+      mon.parentNode.appendChild(bar);
+    }
+    var pos = monacoEditor ? monacoEditor.getPosition() : null;
+    var ln = pos ? pos.lineNumber : 1;
+    var col = pos ? pos.column : 1;
+    var lang = detectLang(currentFile || "main.py");
+    var uid = repo ? getRepoUid(repo) : "";
+    bar.innerHTML =
+      "<span>" + escapeHtml(repo || "no-repo") + "</span>" +
+      "<span>Ln " + ln + ", Col " + col + "</span>" +
+      "<span>Spaces: 4</span>" +
+      "<span>UTF-8</span>" +
+      "<span>" + escapeHtml(lang) + "</span>" +
+      (uid ? "<span style='margin-left:auto;opacity:0.9'>uid:" + escapeHtml(uid.slice(0, 14)) + "</span>" : "");
+  }
+
   function initMonaco() {
     var el = $("monacoContainer");
     if (!el) return;
-    if (monacoEditor) { layoutEditor(); return; }
+    if (monacoEditor) { layoutEditor(); updateVscodeStatus(); return; }
     if (typeof require === "undefined") {
       el.innerHTML = "<p style='color:#f87171;padding:1rem'>Monaco missing — hard refresh</p>";
       return;
     }
-    require.config({ paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs" } });
+    require.config({ paths: { vs: "https://jsdelivr.net" } });
     require(["vs/editor/editor.main"], function () {
       monacoEditor = monaco.editor.create(el, {
         value: "",
         language: "python",
         theme: "vs-dark",
         automaticLayout: true,
-        minimap: { enabled: false },
-        fontSize: 14,
+        fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, Menlo, Consolas, monospace",
+        fontLigatures: true,
+        fontSize: 13.5,
+        lineHeight: 20,
+        tabSize: 4,
+        insertSpaces: true,
+        detectIndentation: true,
+        wordWrap: "on",
+        scrollBeyondLastLine: false,
+        smoothScrolling: true,
+        cursorBlinking: "smooth",
+        cursorSmoothCaretAnimation: "on",
+        renderLineHighlight: "all",
+        renderWhitespace: "selection",
+        bracketPairColorization: { enabled: true },
+        guides: { bracketPairs: true, indentation: true },
+        autoClosingBrackets: "always",
+        autoClosingQuotes: "always",
+        autoIndent: "full",
+        formatOnPaste: true,
+        suggestOnTriggerCharacters: true,
+        quickSuggestions: { other: true, comments: false, strings: true },
+        minimap: { enabled: window.innerWidth >= 768, scale: 1 },
+        folding: true,
+        glyphMargin: true,
+        lineNumbersMinChars: 3,
       });
+      monacoEditor.onDidChangeCursorPosition(updateVscodeStatus);
+      monacoEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, function () { saveFile(); });
+      updateVscodeStatus();
     });
   }
 

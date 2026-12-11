@@ -1356,6 +1356,21 @@ def seed_crawl(
     except Exception as e:
         print("[seed] grid stats error", e)
 
+    # Wire 25x7 QA batch + TheGuru-main repos into the same platform seed pass
+    try:
+        from training.seed_qa_batch import seed_qa_into_grid
+        stats["qa"] = seed_qa_into_grid(grid, use_finetuner=True)
+        print("[seed] qa_batch:", stats["qa"])
+    except Exception as _qe:
+        print("[seed] qa_batch skip:", type(_qe).__name__, _qe)
+
+    try:
+        from training.seed_guru_codebases import seed_guru_codebases_into_grid
+        stats["guru_repos"] = seed_guru_codebases_into_grid(grid)
+        print("[seed] guru_repos:", stats["guru_repos"])
+    except Exception as _ge:
+        print("[seed] guru_repos skip:", type(_ge).__name__, _ge)
+
     # ACCD-SEED-SAVE-GRID
     try:
         import os

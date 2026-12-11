@@ -134,44 +134,54 @@
     var s = document.createElement("style");
     s.id = "acdDocsCss";
     s.textContent =
-      "/* visibility by body mode */" +
       "body.home-active #homeDocsStrip{display:flex!important}" +
       "body:not(.home-active) #homeDocsStrip{display:none!important}" +
       "body.workspace-active:not(.codespace-active) #roomDocsStrip{display:flex!important}" +
       "body:not(.workspace-active) #roomDocsStrip,body.codespace-active #roomDocsStrip{display:none!important}" +
       "body.codespace-active #gspDocsPanel{display:none!important}" +
-      "#homeDocsStrip,#roomDocsStrip{flex-wrap:wrap;gap:6px;align-items:center}#homebtnSheetS,.homebtnSheetS,button#homebtnSheetS{background:linear-gradient(105deg,#6b7280 0%,#bae6fd 100%)!important;border:none;color:#0f172a}#homebtnDBase,button#homebtnDBase{background:linear-gradient(105deg,#4b5563 0%,#7dd3fc 100%)!important;border:none;color:#0f172a}#homebtnCollabSheet,button#homebtnCollabSheet{background:linear-gradient(105deg,#94a3b8 0%,#38bdf8 100%)!important;border:none;color:#0f172a}" +
-      "#gspDocsPanel{font-family:Inter,system-ui,sans-serif!important;display:none;position:fixed;inset:0;z-index:11000;background:#020617;color:#e2e8f0;flex-direction:column}" +
+      "#homeDocsStrip,#roomDocsStrip{flex-wrap:wrap;gap:6px;align-items:center}" +
+      "#homebtnSheetS,.homebtnSheetS,button#homebtnSheetS{background:linear-gradient(105deg,#6b7280 0%,#bae6fd 100%)!important;border:none;color:#0f172a}" +
+      "#homebtnDBase,button#homebtnDBase{background:linear-gradient(105deg,#4b5563 0%,#7dd3fc 100%)!important;border:none;color:#0f172a}" +
+      "#homebtnCollabSheet,button#homebtnCollabSheet{background:linear-gradient(105deg,#94a3b8 0%,#38bdf8 100%)!important;border:none;color:#0f172a}" +
+      "#gspDocsPanel{font-family:Inter,system-ui,sans-serif!important;display:none;position:fixed;inset:0;z-index:11000;background:#020617;color:#e2e8f0;flex-direction:column;overflow:hidden}" +
       "#gspDocsPanel.acd-open{display:flex!important}" +
-      ".acd-top{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#0f172a;border-bottom:1px solid #1e293b;flex-wrap:wrap}" +
-      ".acd-btn{border:1px solid #334155;background:#1e293b;color:#e2e8f0;border-radius:10px;padding:8px 12px;font-size:13px;cursor:pointer}" +
+      ".acd-bs-row{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid #1e293b;background:#0f172a;flex:0 0 auto}" +
+      ".acd-c-12{grid-column:span 12}.acd-c-6{grid-column:span 6}" +
+      "@media(min-width:640px){.acd-sm-5{grid-column:span 5}.acd-sm-4{grid-column:span 4}.acd-sm-3{grid-column:span 3}}" +
+      "@media(min-width:960px){.acd-md-6{grid-column:span 6}.acd-md-3{grid-column:span 3}}" +
+      ".acd-top-bar{display:flex;align-items:center;gap:6px;padding:6px 10px;background:#0f172a;border-bottom:1px solid #1e293b;min-height:44px;flex:0 0 auto}" +
+      ".acd-kind-strip{display:flex;gap:4px;padding:5px 10px;background:#0b1220;border-bottom:1px solid #1e293b;overflow-x:auto;scrollbar-width:none;flex:0 0 auto}" +
+      ".acd-kind-strip::-webkit-scrollbar{display:none}" +
+      ".acd-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid #334155;background:#1e293b;color:#e2e8f0;border-radius:8px;padding:5px 9px;min-height:32px;font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;line-height:1.1}" +
       ".acd-btn:hover{border-color:#22d3ee}" +
-      ".acd-btn.primary{background:#0e7490;border-color:#06b6d4}" +
+      ".acd-btn.primary{background:#0e7490;border-color:#06b6d4;color:#f8fafc}" +
       ".acd-btn.active{border-color:#e0f2fe;box-shadow:0 0 0 1px var(--acd-accent,#38bdf8)}" +
-      ".acd-inp{padding:8px 10px;border-radius:10px;border:1px solid #334155;background:#0b1220;color:#fff;font-size:13px}" +
-      ".acd-body{display:flex;flex:1;min-height:0;position:relative}" +
-      ".acd-side{position:absolute;left:0;top:0;bottom:0;z-index:30;width:260px;max-width:85vw;background:#0b1220;border-right:1px solid #1e293b;overflow:auto;box-shadow:8px 0 24px #0008;transform:translateX(0);transition:transform .2s ease}" +
+      ".acd-inp{width:100%;box-sizing:border-box;padding:6px 9px;min-height:32px;border-radius:8px;border:1px solid #334155;background:#0b1220;color:#fff;font-size:12.5px}" +
+      ".acd-inp:focus{outline:none;border-color:#38bdf8}" +
+      ".acd-drawer{display:none;flex-wrap:wrap;gap:6px;padding:6px 10px;background:#090e1a;border-bottom:1px solid #1e293b;align-items:center;flex:0 0 auto}" +
+      ".acd-drawer.open{display:flex}" +
+      ".acd-body{display:flex;flex:1 1 auto;min-height:0;position:relative;overflow:hidden}" +
+      ".acd-side{position:absolute;left:0;top:0;bottom:0;z-index:30;width:250px;max-width:82vw;background:#0b1220;border-right:1px solid #1e293b;overflow-y:auto;box-shadow:8px 0 24px #0008;transform:translateX(0);transition:transform .18s ease}" +
       ".acd-side.collapsed{transform:translateX(-105%);pointer-events:none;box-shadow:none}" +
-      ".acd-side-inner{padding:12px;width:240px}" +
-      ".acd-main{flex:1;width:100%;min-width:0;display:flex;flex-direction:column;overflow:hidden;background:#020617}" +
-      ".acd-entry{padding:12px;border-bottom:1px solid #1e293b;background:#0f172a;display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end}" +
-      ".acd-entry label{display:block;font-size:11px;color:#94a3b8;margin-bottom:4px}" +
-      ".acd-lookup{padding:8px 12px;border-bottom:1px solid #1e293b;display:flex;gap:8px;align-items:center}" +
-      ".acd-grid-wrap{flex:1;overflow:auto;padding:8px}" +
-      ".acd-sheet-table{border-collapse:collapse;width:max-content;font-size:12px}" +
-      ".acd-sheet-table th{background:#1e293b;color:#94a3b8;padding:6px 8px;border:1px solid #334155;position:sticky;top:0;z-index:1}" +
-      ".acd-sheet-table td{min-width:88px;height:30px;border:1px solid #334155;padding:4px 6px;color:#f8fafc;cursor:pointer;background:var(--acd-cell-grad,#4b5563);vertical-align:top}" +
-      ".acd-sheet-table td:hover{background:#1e293b}" +
-      ".acd-sheet-table td.on{outline:2px solid #22d3ee}" +
-      ".acd-sheet-table td.hit{background:#14532d66}" +
-      ".acd-meta{font-size:10px;color:#64748b;display:block}" +
-      ".acd-doc-item{display:block;width:100%;text-align:left;margin:0 0 6px;padding:10px 12px;border-radius:12px;border:1px solid #1e293b;background:#111827;color:#e2e8f0;cursor:pointer}" +
+      ".acd-side-inner{padding:10px}" +
+      ".acd-main{flex:1 1 auto;width:100%;min-width:0;display:flex;flex-direction:column;min-height:0;overflow:hidden;background:#020617}" +
+      ".acd-mid-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;border-bottom:1px solid #1e293b;background:#0b1220;flex:0 0 auto}" +
+      ".acd-lookup-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid #1e293b;background:#070d19;flex:0 0 auto}" +
+      ".acd-grid-wrap{flex:1 1 auto;min-height:0;overflow:auto;padding:6px 8px;-webkit-overflow-scrolling:touch}" +
+      ".acd-sheet-table{border-collapse:collapse;width:max-content;min-width:100%;font-size:12px}" +
+      ".acd-sheet-table th{background:#1e293b;color:#94a3b8;padding:4px 7px;border:1px solid #334155;position:sticky;top:0;z-index:2;font-size:11px;font-weight:600}" +
+      ".acd-sheet-table tbody th{position:sticky;left:0;z-index:1;background:#162032;min-width:34px;text-align:center}" +
+      ".acd-sheet-table td{min-width:78px;max-width:160px;height:30px;border:1px solid #293548;padding:4px 6px;color:#f8fafc;cursor:pointer;background:var(--acd-cell-grad,#1e293b);vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+      ".acd-sheet-table td:hover{background:#273549}" +
+      ".acd-sheet-table td.on{outline:2px solid #22d3ee;outline-offset:-2px}" +
+      ".acd-sheet-table td.hit{background:#14532d99}" +
+      ".acd-sheet-table td.placed{outline:1.5px solid #38bdf8;outline-offset:-2px}" +
+      ".acd-meta{font-size:10px;color:#93c5fd;display:block;line-height:1.15}" +
+      ".acd-doc-item{display:block;width:100%;text-align:left;margin:0 0 6px;padding:8px 10px;border-radius:10px;border:1px solid #1e293b;background:#111827;color:#e2e8f0;cursor:pointer;font-size:12px}" +
       ".acd-doc-item:hover,.acd-doc-item.on{border-color:#22d3ee}" +
-      ".acd-face{min-height:360px;border-radius:18px;padding:32px;color:#fff;margin:12px}" +
-      ".acd-side-backdrop{display:none;position:absolute;inset:0;z-index:25;background:#0006}.acd-side-backdrop.on{display:block}.acd-empty{text-align:center;padding:48px 20px;color:#94a3b8}" +
-      ".acd-cell.placed{outline:2px solid #22d3ee;box-shadow:0 0 0 1px #22d3ee inset}" +
-      ".acd-grid-wrap{overflow:auto;max-height:calc(100vh - 220px);-webkit-overflow-scrolling:touch}" +
-      ".acd-grid{display:grid;gap:1px;background:#1e293b;min-width:100%}";
+      ".acd-face{min-height:280px;border-radius:14px;padding:20px;color:#fff;margin:10px}" +
+      ".acd-side-backdrop{display:none;position:absolute;inset:0;z-index:25;background:#0006}.acd-side-backdrop.on{display:block}" +
+      ".acd-empty{text-align:center;padding:36px 16px;color:#94a3b8}";
     document.head.appendChild(s);
   }
 
@@ -182,40 +192,46 @@
     p = document.createElement("div");
     p.id = "gspDocsPanel";
     p.innerHTML =
-      '<div class="acd-top">' +
-      '<button type="button" class="acd-btn" id="gspDocBack">← Back</button>' +
+      '<div class="acd-top-bar">' +
+      '<button type="button" class="acd-btn" id="gspDocBack" title="Back">←</button>' +
       '<button type="button" class="acd-btn" id="gspSideToggle" title="Paths">☰</button>' +
-      '<strong id="gspDocTitle">DBase</strong>' +
-      '<span id="gspDocScope" style="color:#94a3b8;font-size:12px"></span>' +
+      '<strong id="gspDocTitle" style="font-size:14px">DBase</strong>' +
+      '<span id="gspDocScope" style="color:#94a3b8;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>' +
       '<span style="flex:1"></span>' +
-      '<span id="gspSheetSwitch" style="display:flex;gap:4px;align-items:center"></span>' +
-      "</div>" +
-      '<div class="acd-top" id="gspMediaBar" style="background:#0a0f1a;flex-wrap:wrap;gap:6px">' +
-      '<span style="color:#94a3b8;font-size:12px">Insert</span>' +
+      '<span id="gspSheetSwitch" style="display:flex;gap:4px;align-items:center;overflow-x:auto"></span>' +
+      '<button type="button" class="acd-btn" id="gspToggleInsert" aria-expanded="false">+ Insert</button>' +
+      '</div>' +
+      '<div class="acd-kind-strip" id="gspKindBar"></div>' +
+      '<div class="acd-drawer" id="gspMediaBar">' +
       '<button type="button" class="acd-btn" id="gspPickImage">Image</button>' +
       '<button type="button" class="acd-btn" id="gspPickVoice">Voice</button>' +
       '<button type="button" class="acd-btn" id="gspPickDoc">Doc</button>' +
       '<button type="button" class="acd-btn" id="gspPickVideo">Video</button>' +
-      '<button type="button" class="acd-btn primary" id="gspImportOffice">Excel/CSV</button>' +
+      '<button type="button" class="acd-btn primary" id="gspImportOffice">Excel / CSV</button>' +
       '<button type="button" class="acd-btn" id="gspImportUrl">URL</button>' +
       '<input type="file" id="gspFileInput" style="display:none" />' +
-      '<span id="gspMediaChip" style="color:#7dd3fc;font-size:12px"></span>' +
+      '<span id="gspMediaChip" style="color:#7dd3fc;font-size:11px;width:100%"></span>' +
       '</div>' +
-      '<div class="acd-top" id="gspEntryBar" style="background:#0f172a;flex-wrap:wrap;gap:8px;align-items:center">' +
-      '<label style="font-size:11px;color:#94a3b8">Object name' +
-      '<input class="acd-inp" id="gspDocNameInput" placeholder="Letter start · unique per sheet" maxlength="64" style="display:block;width:160px;margin-top:4px" /></label>' +
-      '<label style="font-size:11px;color:#94a3b8;flex:1;min-width:160px">Description' +
-      '<input class="acd-inp" id="gspDocDescInput" placeholder="About this object" maxlength="240" style="display:block;width:100%;margin-top:4px" /></label>' +
-      '<button type="button" class="acd-btn primary" id="gspDocCreate" style="align-self:flex-end">Save meta</button>' +
-      '<button type="button" class="acd-btn" id="gspNewSheet" style="align-self:flex-end" title="New DBase sheet">+ Sheet</button>' +
-      "</div>" +
-      '<div class="acd-top" id="gspKindBar" style="background:#0b1220"></div>' +
+      '<div class="acd-bs-row" id="gspEntryBar">' +
+      '<div class="acd-c-6 acd-sm-4 acd-md-3"><input class="acd-inp" id="gspDocNameInput" placeholder="Object name (A-Z...)" maxlength="64" /></div>' +
+      '<div class="acd-c-6 acd-sm-5 acd-md-6"><input class="acd-inp" id="gspDocDescInput" placeholder="Description / notes" maxlength="240" /></div>' +
+      '<div class="acd-c-12 acd-sm-3 acd-md-3" style="display:flex;gap:6px">' +
+      '<button type="button" class="acd-btn primary" id="gspDocCreate" style="flex:1">Place</button>' +
+      '<button type="button" class="acd-btn" id="gspNewSheet" title="New SheetS face">+ Sheet</button>' +
+      '</div></div>' +
       '<div class="acd-body">' +
       '<div class="acd-side-backdrop" id="gspSideBackdrop"></div>' +
       '<aside class="acd-side collapsed" id="gspSide"><div class="acd-side-inner" id="gspDocList"></div></aside>' +
       '<main class="acd-main" id="gspDocStage"></main>' +
-      "</div>";
+      '</div>';
     document.body.appendChild(p);
+    var _ti = document.getElementById("gspToggleInsert");
+    if (_ti) _ti.onclick = function () {
+      var dr = document.getElementById("gspMediaBar");
+      if (!dr) return;
+      var on = dr.classList.toggle("open");
+      _ti.setAttribute("aria-expanded", on ? "true" : "false");
+    };
 
     document.getElementById("gspDocBack").onclick = function () {
       closeDocs();
@@ -908,6 +924,28 @@
     if (cell.gsp_S != null) parts.push("S=" + cell.gsp_S);
     if (cell.description) parts.push(cell.description);
     el.textContent = parts.join(" · ") || "Empty cell";
+    var ob = document.getElementById("gspOpenFileBtn");
+    if (!ob && el && el.parentNode) {
+      ob = document.createElement("button");
+      ob.id = "gspOpenFileBtn";
+      ob.type = "button";
+      ob.className = "acd-btn primary";
+      ob.textContent = "Open file";
+      ob.style.marginRight = "6px";
+      el.parentNode.appendChild(ob);
+    }
+    if (ob) {
+      var ref = cell.payload_ref || cell.url || "";
+      var dname = cell.object_name || cell.name || state.docName || "";
+      ob.style.display = (ref || dname) ? "" : "none";
+      ob.onclick = function () {
+        if (ref && (ref.startsWith("/") || ref.startsWith("http"))) {
+          window.open(ref, "_blank");
+        } else if (dname) {
+          openDoc(dname);
+        }
+      };
+    }
     var eb = document.getElementById("gspEditCell");
     if (eb) {
       var canEdit = state.kind === "collabsheet" || state.kind === "sheets";
@@ -971,7 +1009,7 @@
         '<span style="color:#94a3b8;font-size:12px">DBase size is configurable · SheetS stays 54×64</span></div>';
     }
     html +=
-      '<div class="acd-entry" id="gspInspectBar" style="grid-template-columns:1fr auto">' +
+      '<div class="acd-mid-bar" id="gspInspectBar">' +
       '<div><label>Cell inspect</label><div id="gspCellInspect" style="font-size:12px;color:#94a3b8">Tap a placed cell</div></div>' +
       '<button type="button" class="acd-btn" id="gspEditCell" style="display:none">Edit cell</button>' +
       '</div>';
@@ -1418,71 +1456,100 @@
   console.log("[acd] docs: home + workspace strips; place name+desc → uid/grid");
 
 
-  // ACCD-ABC-VIEWPORT: logical 1331x64, paint window only
-  var _accdRenderSheetOrig = typeof renderSheet === "function" ? renderSheet : null;
+  // ACCD-ABC-VIEWPORT: truthful 64 x 1331 MemoryGrid face (1-based rows, 0-based cols, r:c keys)
   function renderSheet() {
     var stage = document.getElementById("gspDocStage");
     if (!stage) return;
-    state.nCols = 1331;
-    state.nRows = 64;
-    state.view = state.view || { row0: 0, col0: 0, rowSpan: 16, colSpan: 12 };
+    state.nCols = ACCD_GRID_C;
+    state.nRows = ACCD_GRID_R;
+    state.view = state.view || { row0: 1, col0: 0, rowSpan: 16, colSpan: 10 };
     var v = state.view;
-    v.row0 = Math.max(0, Math.min(64 - (v.rowSpan || 16), v.row0 | 0));
-    v.col0 = Math.max(0, Math.min(1331 - (v.colSpan || 12), v.col0 | 0));
-    var rowSpan = Math.min(v.rowSpan || 16, 64 - v.row0);
-    var colSpan = Math.min(v.colSpan || 12, 1331 - v.col0);
+    var rowSpan = Math.min(v.rowSpan || 16, ACCD_GRID_R);
+    var colSpan = Math.min(v.colSpan || 10, ACCD_GRID_C);
+    v.row0 = Math.max(1, Math.min(ACCD_GRID_R - rowSpan + 1, v.row0 | 0 || 1));
+    v.col0 = Math.max(0, Math.min(ACCD_GRID_C - colSpan, v.col0 | 0));
 
-    var cells = {};
-    try {
-      if (state.kind === "sheets" || state.kind === "collabsheet") {
-        var sn = (state.data && state.data.active_sheet) || state.sheetName || "Sheet1";
-        cells = (state.data && state.data.sheets && state.data.sheets[sn] && state.data.sheets[sn].cells) || {};
-      } else {
-        cells = (state.data && state.data.cells) || {};
-      }
-    } catch (e) { cells = {}; }
+    var cells = activeCells();
+    var q = (state.lookup || "").toLowerCase().trim();
+    var hits = 0;
 
     var html = [];
-    html.push('<div class="acd-grid-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0;align-items:center">');
-    html.push('<span style="font-size:11px;opacity:0.8">Face ' + state.nCols + '×' + state.nRows + ' · view r' + (v.row0+1) + '-' + (v.row0+rowSpan) + ' c' + (v.col0+1) + '-' + (v.col0+colSpan) + '</span>');
-    html.push('<button type="button" class="acd-btn" id="acdViewUp">↑</button>');
-    html.push('<button type="button" class="acd-btn" id="acdViewDown">↓</button>');
-    html.push('<button type="button" class="acd-btn" id="acdViewLeft">←</button>');
-    html.push('<button type="button" class="acd-btn" id="acdViewRight">→</button>');
-    html.push('</div>');
-    html.push('<div class="acd-grid-wrap"><table class="acd-sheet-table"><thead><tr><th></th>');
-    for (var c = 0; c < colSpan; c++) {
-      html.push('<th>' + (v.col0 + c) + '</th>');
+    html.push(
+      '<div class="acd-mid-bar" id="gspInspectBar">' +
+      '<div><label>MemoryGrid Face (' + ACCD_GRID_R + '×' + ACCD_GRID_C + ')</label>' +
+      '<div id="gspCellInspect" style="font-size:12px;color:#7dd3fc">Tap any cell to inspect or edit</div></div>' +
+      '<button type="button" class="acd-btn" id="gspEditCell" style="display:none">Edit cell</button>' +
+      '</div>'
+    );
+
+    if (state.kind === "dbase" && state.data && state.data.sheets) {
+      html.push('<div style="padding:6px 12px;display:flex;gap:6px;flex-wrap:wrap">');
+      Object.keys(state.data.sheets).forEach(function (sn) {
+        var on = sn === (state.data.active_sheet || "Sheet1");
+        html.push('<button type="button" class="acd-btn' + (on ? " active" : "") + '" data-sheet="' + escapeHtml(sn) + '">' + escapeHtml(sn) + "</button>");
+      });
+      html.push('<button type="button" class="acd-btn" id="addSheet">+ Sheet</button></div>');
     }
-    html.push('</tr></thead><tbody>');
+
+    var mfList = state.multifetch || [];
+    var mfHtml = mfList.length
+      ? '<div style="width:100%;display:flex;flex-wrap:wrap;gap:4px;padding-top:4px">' + mfList.map(function (m, i) {
+          var mr = m.start_row || 1, mc = m.start_col != null ? m.start_col : 0;
+          return '<button type="button" class="acd-btn" data-mf-idx="' + i + '" style="font-size:11px;padding:3px 7px;min-height:26px">' +
+            escapeHtml(m.object_name || "hit") + ' · r' + mr + ':c' + mc + '</button>';
+        }).join("") + '</div>'
+      : '';
+    html.push(
+      '<div class="acd-lookup-bar">' +
+      '<input class="acd-inp" id="gridLookup" placeholder="Lookup name / words / r:c..." style="flex:1;min-width:140px" value="' + escapeHtml(state.lookup || "") + '" />' +
+      '<button type="button" class="acd-btn primary" id="gridLookupGo">Lookup</button>' +
+      '<span id="lookupHits" style="font-size:12px;color:#7dd3fc"></span>' +
+      '<div class="acd-nav-cluster">' +
+      '<span style="font-size:11px;color:#94a3b8">r' + v.row0 + '-' + (v.row0 + rowSpan - 1) + ' c' + v.col0 + '-' + (v.col0 + colSpan - 1) + '</span>' +
+      '<button type="button" class="acd-btn" id="acdViewUp">↑</button>' +
+      '<button type="button" class="acd-btn" id="acdViewDown">↓</button>' +
+      '<button type="button" class="acd-btn" id="acdViewLeft">←</button>' +
+      '<button type="button" class="acd-btn" id="acdViewRight">→</button>' +
+      '</div>' + mfHtml + '</div>'
+    );
+
+    html.push('<div class="acd-grid-wrap"><table class="acd-sheet-table"><thead><tr><th>r/c</th>');
+    for (var c = 0; c < colSpan; c++) html.push("<th>c" + (v.col0 + c) + "</th>");
+    html.push("</tr></thead><tbody>");
+
     for (var r = 0; r < rowSpan; r++) {
       var rr = v.row0 + r;
-      html.push('<tr><th>' + (rr + 1) + '</th>');
+      html.push("<tr><th>r" + rr + "</th>");
       for (var cc = 0; cc < colSpan; cc++) {
         var cidx = v.col0 + cc;
-        var key = rr + "," + cidx;
-        var cell = cells[key] || cells[String(rr) + "_" + String(cidx)] || null;
-        var label = "";
-        var placed = false;
-        if (cell) {
-          placed = true;
-          if (typeof cell === "string") label = cell.slice(0, 24);
-          else label = String(cell.name || cell.object_name || cell.v || cell.text || "").slice(0, 24);
-        }
-        html.push('<td data-r="' + rr + '" data-c="' + cidx + '" class="' + (placed ? "placed" : "") + '">' +
-          (label ? label.replace(/</g, "&lt;") : "") + "</td>");
+        var key = rr + ":" + cidx;
+        var raw = cells[key] || null;
+        var val = cellText(raw);
+        var meta = cellMeta(raw);
+        var hit = q && (val.toLowerCase().indexOf(q) >= 0 || String(meta).toLowerCase().indexOf(q) >= 0 || key === q);
+        if (hit) hits++;
+        var placed = !!(raw && (raw.placed || val || meta));
+        html.push(
+          '<td data-r="' + rr + '" data-c="' + cidx + '" class="' + (placed ? "placed " : "") + (hit ? "hit" : "") + '">' +
+          escapeHtml(val.slice(0, 32)) +
+          (meta ? '<span class="acd-meta">' + escapeHtml(String(meta).slice(0, 24)) + "</span>" : "") +
+          "</td>"
+        );
       }
       html.push("</tr>");
     }
     html.push("</tbody></table></div>");
     stage.innerHTML = html.join("");
 
+    var lh = document.getElementById("lookupHits");
+    if (lh && q) lh.textContent = hits + " hits";
+
     function bindNav(id, dr, dc) {
       var el = document.getElementById(id);
       if (!el) return;
       el.onclick = function () {
-        state.view.row0 = Math.max(0, Math.min(64 - rowSpan, (state.view.row0 | 0) + dr));
-        state.view.col0 = Math.max(0, Math.min(1331 - colSpan, (state.view.col0 | 0) + dc));
+        state.view.row0 = Math.max(1, Math.min(ACCD_GRID_R - rowSpan + 1, (state.view.row0 | 0) + dr));
+        state.view.col0 = Math.max(0, Math.min(ACCD_GRID_C - colSpan, (state.view.col0 | 0) + dc));
         renderSheet();
       };
     }
@@ -1490,8 +1557,73 @@
     bindNav("acdViewDown", rowSpan, 0);
     bindNav("acdViewLeft", 0, -colSpan);
     bindNav("acdViewRight", 0, colSpan);
-  }
 
+    stage.querySelectorAll("td[data-r]").forEach(function (td) {
+      td.onclick = function () {
+        stage.querySelectorAll("td.on").forEach(function (x) { x.classList.remove("on"); });
+        var r = +td.getAttribute("data-r");
+        var c = +td.getAttribute("data-c");
+        state.selected = { r: r, c: c };
+        var cur = cells[r + ":" + c];
+        td.classList.add("on");
+        try { showCellInspect(r, c, cur); } catch (_i) {}
+        var val = cellText(cur);
+        var meta = cellMeta(cur) || "";
+        var next = prompt("Cell r" + r + ":c" + c + " — value", val);
+        if (next == null) return;
+        var nextMeta = prompt("Meta / label (optional)", meta);
+        if (nextMeta == null) nextMeta = meta;
+        writeCell(r, c, next, nextMeta);
+      };
+    });
+
+    var goBtn = document.getElementById("gridLookupGo");
+    var inp = document.getElementById("gridLookup");
+    async function runGridLookup() {
+      state.lookup = (inp && inp.value) || "";
+      state.multifetch = [];
+      if (state.lookup) {
+        var res = await serverLookup(state.lookup);
+        state.multifetch = (res && (res.multifetch || (res.found && res.found.multifetch))) || [];
+        if (res && res.place) {
+          var pr = Math.max(1, Math.min(ACCD_GRID_R, res.place.start_row || 1));
+          var pc = Math.max(0, Math.min(ACCD_GRID_C - 1, res.place.start_col || 0));
+          state.view.row0 = Math.max(1, Math.min(ACCD_GRID_R - rowSpan + 1, pr - Math.floor(rowSpan / 2)));
+          state.view.col0 = Math.max(0, Math.min(ACCD_GRID_C - colSpan, pc - Math.floor(colSpan / 2)));
+        }
+      }
+      renderSheet();
+    }
+    stage.querySelectorAll("[data-mf-idx]").forEach(function (btn) {
+      btn.onclick = function () {
+        var m = (state.multifetch || [])[+btn.getAttribute("data-mf-idx")];
+        if (!m) return;
+        var mr = Math.max(1, Math.min(ACCD_GRID_R, m.start_row || 1));
+        var mc = Math.max(0, Math.min(ACCD_GRID_C - 1, m.start_col != null ? m.start_col : 0));
+        state.view.row0 = Math.max(1, Math.min(ACCD_GRID_R - rowSpan + 1, mr - Math.floor(rowSpan / 2)));
+        state.view.col0 = Math.max(0, Math.min(ACCD_GRID_C - colSpan, mc - Math.floor(colSpan / 2)));
+        renderSheet();
+        try { showCellInspect(mr, mc, m); } catch (_e) {}
+        if (m.object_name) openDoc(m.object_name);
+      };
+    });
+    if (goBtn) goBtn.onclick = runGridLookup;
+    if (inp) inp.onkeydown = function (ev) { if (ev.key === "Enter") runGridLookup(); };
+
+    stage.querySelectorAll("[data-sheet]").forEach(function (b) {
+      b.onclick = function () { state.data.active_sheet = b.getAttribute("data-sheet"); renderSheet(); snapshotSave(); };
+    });
+    var add = document.getElementById("addSheet");
+    if (add) {
+      add.onclick = function () {
+        var n = "Sheet" + (Object.keys(state.data.sheets).length + 1);
+        state.data.sheets[n] = { cells: {} };
+        state.data.active_sheet = n;
+        renderSheet();
+        snapshotSave();
+      };
+    }
+  }
 })();
 
 

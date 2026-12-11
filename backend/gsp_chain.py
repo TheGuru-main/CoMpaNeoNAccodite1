@@ -53,7 +53,7 @@ def grid_cols() -> int:
     return int(_accd_grid_cols())
 
 ROW_MIN, ROW_MAX = 1, 64
-COL_MIN, COL_MAX = 0, 53
+COL_MIN, COL_MAX = 0, max(N_COLS - 1, 53)
 
 _HAS_TOK = False
 _TOK_ERR: Any = None
@@ -294,38 +294,44 @@ def effective_col_modulus(lang: str) -> int:
 
 
 
+def first_unit_face_col(name: str, lang: str = "en") -> Tuple[int, str]:
+    s = str(name or "").strip()
+    if not s:
+        return 0, "empty"
+    C = max(grid_cols(), 1)
+    face = (getattr(_tok, "ACCD_FACE", None) or {}) if _HAS_TOK else {}
+    sym_base = int(face.get("symbol_base") or 1025)
+    digit0 = int(face.get("digit0") or 1015)
+    try:
+        from code_symbol_registry import match_code_symbol, CODE_SYMBOL_TO_COLUMN
+        sym = match_code_symbol(s, 0)
+        if sym is not None:
+            return (sym_base + int(CODE_SYMBOL_TO_COLUMN[sym])) % C, "symbol"
+    except Exception:
+        pass
+    ch = s[0]
+    if ch.isdigit():
+        if _HAS_TOK:
+            dm = getattr(_tok, "DIGIT_MARKERS", None) or {}
+            seq = dm.get(ch)
+            if isinstance(seq, (list, tuple)) and seq and isinstance(seq[0], int):
+                return int(seq[0]) % C, "digit"
+        return (digit0 + int(ch)) % C, "digit"
+    if _HAS_TOK:
+        try:
+            seq = list(_tok_uid_sequence(ch, lang) or [])
+            if seq and isinstance(seq[0], int):
+                return int(seq[0]) % C, f"lang_{lang}"
+        except Exception:
+            pass
+    return int(first_letter_index(s, lang)) % C, f"lang_{lang}"
+
 def col_for_name(name: str, lang: Optional[str] = None) -> Dict[str, Any]:
-    """
-    Map first letter of name → start_col using language alphabet length.
-
-      A / C = effective_col_modulus(lang)   # alphabet length, or 54 if A≥54
-      idx   = first letter index in that language (tokenizer alphabet only)
-      start_col = idx % C
-
-    English stays in 0..25. Longer alphabets use 0..(A-1). Only when A≥54
-    do we modulo on the full 54-col GSP surface.
-    """
     resolved = detect_placement_lang(name, lang)
-    C = effective_col_modulus(resolved)
-
-    # c = first alphabetic character index in lang alphabet only
-    # (do NOT run keyboard on concatenated path letters — breaks path c)
+    C = max(grid_cols(), 1)
     idx = first_letter_index(name, resolved)
-
-    start_col = int(idx) % max(1, C)
-    return {
-        "lang": resolved,
-        "alphabet_size": C if C < N_COLS else alphabet_size(resolved),
-        "C": C,
-        "first_letter_index": int(idx),
-        "start_col": start_col,
-        "c": start_col,
-        "col_band": (
-            "en26" if C == 26 else
-            ("full54" if C >= N_COLS else f"lang{C}")
-        ),
-    }
-
+    start_col, band = first_unit_face_col(name, resolved)
+    return {"lang": resolved, "alphabet_size": alphabet_size(resolved), "C": C, "first_letter_index": int(idx), "start_col": start_col, "c": start_col, "col_band": band}
 
 
 def content_place_from_name(name: str, lang: str = "auto") -> Dict[str, Any]:
@@ -460,8 +466,9 @@ def validate_cell(row: int, col: int) -> Tuple[int, int]:
     col = int(col)
     if row < ROW_MIN or row > ROW_MAX:
         raise ValueError(f"row must be {ROW_MIN}..{ROW_MAX}")
-    if col < COL_MIN or col > COL_MAX:
-        raise ValueError(f"col must be {COL_MIN}..{COL_MAX}")
+    max_c = max(grid_cols() - 1, COL_MAX)
+    if col < COL_MIN or col > max_c:
+        raise ValueError(f"col must be {COL_MIN}..{max_c}")
     return row, col
 
 

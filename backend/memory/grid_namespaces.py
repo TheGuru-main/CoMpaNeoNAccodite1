@@ -152,21 +152,9 @@ def place_in_owner_grid(
     meta["source_marker"] = MARKER_PREFIX[ns]
     meta["doc_uid"] = str(doc_uid)
 
-    # Dedupe: same ns + doc_uid on this owner grid → update in place (or skip)
-    existing_id = None
     docs = getattr(grid, "documents", None) or {}
-    items = docs.items() if isinstance(docs, dict) else enumerate(docs)
-    for did, doc in items:
-        if not isinstance(doc, dict):
-            continue
-        m = doc.get("metadata") or doc.get("meta") or {}
-        if m.get("grid_ns") != ns:
-            continue
-        if str(m.get("doc_uid") or "") == str(doc_uid) or (
-            str(m.get("object_name") or "").lower() == object_name.lower()
-        ):
-            existing_id = did
-            break
+    idx_uid, idx_name = _ns_indexes(grid)
+    existing_id = idx_uid.get((ns, str(doc_uid))) or idx_name.get((ns, object_name.lower()))
 
     if existing_id is not None and not replace_existing:
         return {
@@ -195,6 +183,7 @@ def place_in_owner_grid(
                 doc_id = grid.add_document(body, lang=lang, source=MARKER_PREFIX[ns], metadata=meta)
         else:
             doc_id = grid.add_document(body, lang=lang, source=MARKER_PREFIX[ns], metadata=meta)
+        _ns_index_put(grid, ns=ns, doc_uid=str(doc_uid), object_name=object_name, doc_id=doc_id)
         return {
             "doc_id": doc_id,
             "doc_uid": doc_uid,
@@ -234,6 +223,7 @@ def list_namespace(grid, ns: str, *, workspace_id: str = "") -> List[Dict[str, A
             "doc_uid": meta.get("doc_uid"),
             "description": meta.get("description") or "",
             "start_row": meta.get("start_row"),
+            "start_col": meta.get("start_col"),
             "workspace_id": meta.get("workspace_id"),
             "owner_phone_uid": meta.get("owner_phone_uid"),
             "grid_ns": ns,
@@ -257,26 +247,125 @@ def monitor_workflow(grid, *, workspace_id: str = "") -> Dict[str, List[Dict[str
     return {ns: list_namespace(grid, ns, workspace_id=workspace_id) for ns in NAMESPACES}
 
 
-def lookup_by_name(grid, ns: str, object_name: str, *, lang: str = "en") -> Optional[Dict[str, Any]]:
-    """Resolve object by name using the same GSP identity as place."""
+def _ns_indexes(grid):
+    docs = getattr(grid, "documents", None) or {}
+    cur_len = len(docs)
+    cache = getattr(grid, "_accd_ns_cache", None)
+    if isinstance(cache, dict) and cache.get("len") == cur_len:
+        return cache["by_uid"], cache["by_name"]
+    by_uid, by_name = {}, {}
+    items = docs.items() if isinstance(docs, dict) else enumerate(docs)
+    for did, doc in items:
+        if not isinstance(doc, dict):
+            continue
+        m = doc.get("metadata") or doc.get("meta") or {}
+        gns = m.get("grid_ns")
+        if not gns:
+            continue
+        if m.get("doc_uid"):
+            by_uid[(gns, str(m["doc_uid"]))] = did
+        if m.get("object_name"):
+            by_name[(gns, str(m["object_name"]).lower())] = did
+    try:
+        grid._accd_ns_cache = {"len": cur_len, "by_uid": by_uid, "by_name": by_name}
+    except Exception:
+        pass
+    return by_uid, by_name
+
+def _ns_index_put(grid, *, ns: str, doc_uid: str, object_name: str, doc_id: Any) -> None:
+    by_uid, by_name = _ns_indexes(grid)
+    if doc_uid:
+        by_uid[(ns, str(doc_uid))] = doc_id
+    if object_name:
+        by_name[(ns, str(object_name).lower())] = doc_id
+    try:
+        grid._accd_ns_cache = {"len": len(getattr(grid, "documents", None) or {}), "by_uid": by_uid, "by_name": by_name}
+    except Exception:
+        pass
+
+def _query_words(text: str) -> set[str]:
+    import re as _re
+    return {w.lower() for w in _re.findall(r"[A-Za-z0-9_]+", str(text or "")) if len(w) >= 2}
+
+def multifetch_from_start_row(grid, query: str, *, ns: Optional[str] = None, workspace_id: str = "", lang: str = "en", K: int = 250, D: int = 3, limit: int = 25) -> Dict[str, Any]:
+    q = str(query or "").strip()
+    if not q or grid is None:
+        return {"start_row": 1, "K": K, "D": D, "matches": []}
+    if ns:
+        ns = assert_ns(ns)
+    from gsp_chain import content_place_from_name, R_ROWS
+    place = content_place_from_name(q, lang=lang) or {}
+    start_row = int(place.get("start_row") or 1)
+    R = int(R_ROWS or 64)
+    q_words = _query_words(q)
+    docs = getattr(grid, "documents", None) or {}
+    storage_idx = getattr(grid, "storage_index", None) or {}
+    visited_rows, seen_rows, candidate_ids, seen_ids = [], set(), [], set()
+    for k in range(max(1, int(K))):
+        rk = ((start_row - 1 + k * int(D)) % R) + 1
+        if rk not in seen_rows:
+            seen_rows.add(rk)
+            visited_rows.append(rk)
+            for entry in (storage_idx.get(rk) or []):
+                did = entry.get("id") if isinstance(entry, dict) else entry
+                if did is not None and did not in seen_ids:
+                    seen_ids.add(did)
+                    candidate_ids.append(did)
+    items = docs.items() if isinstance(docs, dict) else enumerate(docs)
+    for did, doc in items:
+        if did in seen_ids or not isinstance(doc, dict):
+            continue
+        m = doc.get("metadata") or doc.get("meta") or {}
+        if ns and m.get("grid_ns") != ns:
+            continue
+        seen_ids.add(did)
+        candidate_ids.append(did)
+    scored = []
+    for did in candidate_ids:
+        doc = docs.get(did) if isinstance(docs, dict) else (docs[did] if isinstance(did, int) and did < len(docs) else None)
+        if not isinstance(doc, dict):
+            continue
+        meta = doc.get("metadata") or doc.get("meta") or {}
+        if ns and meta.get("grid_ns") != ns:
+            continue
+        if workspace_id and str(meta.get("workspace_id") or "") not in ("", str(workspace_id)):
+            continue
+        body = str(doc.get("text") or "")
+        obj_name = str(meta.get("object_name") or "")
+        desc = str(meta.get("description") or "")
+        doc_words = _query_words(f"{obj_name} {desc} {body}")
+        overlap = q_words & doc_words
+        exact_name = q.lower() in obj_name.lower() or q.lower() in body.lower()
+        if not overlap and not exact_name:
+            continue
+        score = (len(overlap) / max(len(q_words), 1)) + (1.0 if exact_name else 0.0)
+        scored.append((score, {"doc_id": did, "object_name": obj_name or str(did), "doc_uid": meta.get("doc_uid") or "", "description": desc, "start_row": meta.get("start_row"), "start_col": meta.get("start_col"), "grid_ns": meta.get("grid_ns") or "", "workspace_id": meta.get("workspace_id") or "", "matched_words": sorted(overlap), "score": round(score, 4), "text_preview": body[:240]}))
+    scored.sort(key=lambda pair: (-pair[0], str(pair[1].get("object_name") or "")))
+    return {"start_row": start_row, "start_col": place.get("start_col"), "K": int(K), "D": int(D), "rows_scanned": len(visited_rows), "matches": [r for _, r in scored[:max(1, int(limit))]]}
+
+def lookup_by_name(grid, ns: str, object_name: str, *, lang: str = "en", workspace_id: str = "") -> Optional[Dict[str, Any]]:
     ns = assert_ns(ns)
+    raw_q = str(object_name or "").strip()
     try:
         from gsp_chain import content_place_from_name, validate_resource_name
-        object_name = validate_resource_name(object_name, what="object name")
-        place = content_place_from_name(object_name, lang=lang) or {}
+        clean_name = validate_resource_name(raw_q, what="object name")
+        place = content_place_from_name(clean_name, lang=lang) or {}
         doc_uid = str(place.get("uid") or place.get("uid_str") or "")
     except Exception:
-        doc_uid = ""
-        place = {}
-    for row in list_namespace(grid, ns):
-        if str(row.get("doc_uid") or "") == doc_uid or (
-            str(row.get("object_name") or "").lower() == object_name.lower()
-        ):
-            row = dict(row)
-            row["placement"] = {
-                "start_row": place.get("start_row") or row.get("start_row"),
-                "start_col": place.get("start_col") or row.get("start_col"),
-                "doc_uid": doc_uid or row.get("doc_uid"),
-            }
-            return row
+        clean_name, place, doc_uid = raw_q, {}, ""
+    docs = getattr(grid, "documents", None) or {}
+    by_uid, by_name = _ns_indexes(grid)
+    did = by_uid.get((ns, doc_uid)) or by_name.get((ns, clean_name.lower()))
+    mf = multifetch_from_start_row(grid, raw_q, ns=ns, workspace_id=workspace_id, lang=lang, K=250, D=3, limit=15)
+    if did is not None:
+        doc = docs.get(did) if isinstance(docs, dict) else (docs[did] if isinstance(did, int) and did < len(docs) else None)
+        if isinstance(doc, dict):
+            meta = doc.get("metadata") or doc.get("meta") or {}
+            if not workspace_id or str(meta.get("workspace_id") or "") in ("", str(workspace_id)):
+                return {"doc_id": did, "object_name": meta.get("object_name") or clean_name, "doc_uid": meta.get("doc_uid") or doc_uid, "description": meta.get("description") or "", "start_row": meta.get("start_row") or place.get("start_row"), "start_col": meta.get("start_col") or place.get("start_col"), "workspace_id": meta.get("workspace_id"), "owner_phone_uid": meta.get("owner_phone_uid"), "grid_ns": ns, "text_preview": (doc.get("text") or "")[:200], "placement": {"start_row": place.get("start_row") or meta.get("start_row"), "start_col": place.get("start_col") or meta.get("start_col"), "doc_uid": doc_uid or meta.get("doc_uid")}, "multifetch": mf["matches"]}
+    if mf["matches"]:
+        top = dict(mf["matches"][0])
+        top["placement"] = {"start_row": top.get("start_row") or mf["start_row"], "start_col": top.get("start_col") or mf.get("start_col") or 0, "doc_uid": top.get("doc_uid") or doc_uid}
+        top["multifetch"] = mf["matches"]
+        return top
     return None

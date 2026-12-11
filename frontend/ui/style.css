@@ -2999,3 +2999,48 @@ button[data-ns="collabsheet"], button[data-ns="presentations"], button[data-ns="
 }
 .acd-landing-story h3 { color: #7dd3fc; margin: 1.25rem 0 0.5rem; font-size: 1.05rem; }
 .acd-landing-story p { font-size: 0.9rem; line-height: 1.55; color: #cbd5e1; margin: 0.4rem 0; }
+
+/* ACCD-INROOM-POLISH */
+.ws-tools-ribbon {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+  padding: 2px 0 4px !important;
+  width: 100% !important;
+}
+.ws-tools-ribbon::-webkit-scrollbar { display: none; }
+.ws-tool-pill {
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  height: 30px !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(125, 211, 252, 0.28) !important;
+  background: rgba(30, 41, 59, 0.85) !important;
+  color: #e2e8f0 !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+}
+.ws-tool-pill i { color: #7dd3fc !important; font-size: 11px !important; }
+.ws-tool-pill:hover { border-color: #38bdf8 !important; background: rgba(14, 116, 144, 0.35) !important; }
+#chatBox .message {
+  max-width: 86% !important;
+  padding: 0.75rem 0.95rem !important;
+  border-radius: 14px !important;
+  font-size: 0.9rem !important;
+  line-height: 1.5 !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22) !important;
+}
+#chatBox .message.user {
+  border-bottom-right-radius: 4px !important;
+}
+#chatBox .message.ai,
+#chatBox .message.other {
+  border-bottom-left-radius: 4px !important;
+}

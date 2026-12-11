@@ -2937,7 +2937,15 @@ def get_context_from_memory(query: str, *, workspace_id: Optional[str] = None) -
                     if not _doc_allowed_for_room(doc, workspace_id):
                         continue
                     if isinstance(doc, dict) and doc.get("text"):
-                        tx = str(doc["text"]).strip()
+                        meta = doc.get("metadata") or doc.get("meta") or {}
+                        hdr = " ".join(x for x in [
+                            f"[{meta['grid_ns']}]" if meta.get("grid_ns") else "",
+                            str(meta.get("object_name") or "").strip(),
+                            f"({meta['filename']})" if meta.get("filename") else "",
+                            str(meta.get("description") or "").strip(),
+                        ] if x).strip()
+                        raw_tx = str(doc["text"]).strip()
+                        tx = f"{hdr}: {raw_tx}" if hdr and not raw_tx.startswith(hdr) else raw_tx
                 except Exception:
                     pass
             if tx and tx not in seen:

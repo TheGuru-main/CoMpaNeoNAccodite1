@@ -1516,8 +1516,8 @@ async function openDocuments() {
             iteration: 'fa-brain',
             note:      'fa-note-sticky',
         };
-        box.innerHTML = data.items.map(it => `
-            <div class="doc-item">
+        box.innerHTML = data.items.map((it, idx) => `
+            <div class="doc-item" data-doc-idx="${idx}" style="cursor:pointer;">
                 <div class="doc-icon"><i class="fa-solid ${iconFor[it.kind] || 'fa-file'}"></i></div>
                 <div class="doc-body">
                     <div class="doc-name">${escapeHtml(it.name || 'untitled')}</div>
@@ -1529,6 +1529,17 @@ async function openDocuments() {
                 </div>
             </div>
         `).join('');
+        box.querySelectorAll('.doc-item[data-doc-idx]').forEach(el => {
+            el.addEventListener('click', () => {
+                const it = data.items[Number(el.dataset.docIdx)];
+                if (!it) return;
+                const href = it.url || it.download_url || (it.id ? `/uploads/${encodeURIComponent(it.id)}` : '');
+                if (href) { window.open(href, '_blank'); return; }
+                if (it.name && typeof window.acdOpenDBase === 'function') {
+                    window.acdOpenDBase();
+                }
+            });
+        });
     } catch (e) {
         box.innerHTML = `<p style="color:#f3a9c1;">${escapeHtml(e.message)}</p>`;
     }
@@ -4909,15 +4920,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // --- 2) Dedup appendMessage / appendFrameMessage ---
-  if (typeof appendMessage === "function") {
-    var _am = appendMessage;
-    appendMessage = function (role, text, followUps) {
-      var key = _fp(role, text);
-      if (window._acdRenderedFp.has(key)) return;
-      window._acdRenderedFp.add(key);
-      return _am(role, text, followUps);
-    };
-  }
+
   if (typeof appendFrameMessage === "function") {
     var _af = appendFrameMessage;
     appendFrameMessage = function (role, frames, followUps) {
@@ -4955,68 +4958,6 @@ document.addEventListener("DOMContentLoaded", () => {
   setTimeout(acdForceRoomInput, 200);
 })();
 
-
-// ============================================================
-// ACCD-USER-BUBBLE-FIX
-// Owner prompt must paint immediately (dept/org/solo).
-// Do not wait for WS or room reload.
-// ============================================================
-(function () {
-  function forceUserBubble(text) {
-    var chatBox = document.getElementById("chatBox");
-    if (!chatBox || !text) return null;
-    var id = "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7);
-    var div = document.createElement("div");
-    div.className = "message user";
-    div.dataset.messageId = id;
-    div.style.display = "block";
-    div.style.visibility = "visible";
-    div.style.opacity = "1";
-    var name = (typeof currentUser !== "undefined" && currentUser && (currentUser.full_name || currentUser.phone)) || "You";
-    // plain structure so CSS .message.user applies
-    var body = document.createElement("div");
-    body.className = "msg-body";
-    body.textContent = text;
-    div.appendChild(body);
-    chatBox.appendChild(div);
-    chatBox.scrollTop = chatBox.scrollHeight;
-    if (typeof _renderedIds !== "undefined" && _renderedIds && _renderedIds.add) {
-      _renderedIds.add(id);
-    }
-    return { el: div, id: id };
-  }
-
-  if (typeof sendMessage === "function") {
-    var _sm = sendMessage;
-    sendMessage = async function (text, isFirst) {
-      var painted = null;
-      if (text && String(text).trim() && !isFirst) {
-        painted = forceUserBubble(String(text).trim());
-      }
-      try {
-        var result = await _sm.apply(this, arguments);
-        // bind server id if returned
-        if (painted && result && result.id && painted.el) {
-          painted.el.dataset.messageId = result.id;
-          if (typeof _renderedIds !== "undefined" && _renderedIds) _renderedIds.add(result.id);
-        }
-        // if inner path skipped optimistic and also skipped append, keep our bubble
-        return result;
-      } catch (e) {
-        if (!painted) forceUserBubble(String(text || "").trim());
-        throw e;
-      }
-    };
-  }
-
-  // Also guard btnSend in case it bypasses sendMessage
-  document.addEventListener("click", function (ev) {
-    var t = ev.target;
-    if (!t) return;
-    var btn = t.id === "btnSend" ? t : (t.closest && t.closest("#btnSend"));
-    // don't double-handle; sendMessage wrapper covers normal path
-  }, true);
-})();
 
 /* wsRoomChrome: home hides composer; room shows composer + header calls */
 (function () {
@@ -5921,24 +5862,28 @@ document.addEventListener("click", function (ev) {
   // - group / org / dept / meeting / team: only @AI or @Accodite (or explicit slide-to-AI)
   function accdShouldInvokeAi(text) {
     var raw = String(text || "");
-    if (/@(AI|Accodite)\b/i.test(raw)) return true;
-    if (!currentRoomId) return true; // home / no room → personal agent
+    if (/(?:^|\s)@(?:ai|accodite)\b/i.test(raw)) return true;
+    if (typeof _replyTo !== "undefined" && _replyTo && _replyTo.id) {
+      var targetEl = document.querySelector('.message[data-message-id="' + String(_replyTo.id).replace(/"/g, "") + '"]');
+      if ((targetEl && targetEl.classList.contains("ai")) || String(_replyTo.author || "").toLowerCase() === "accodite") {
+        return true;
+      }
+    }
+    if (!currentRoomId) return true;
     var room = null;
     if (typeof roomList !== "undefined" && roomList && roomList.length) {
       for (var i = 0; i < roomList.length; i++) {
-        if (roomList[i] && roomList[i].id === currentRoomId) { room = roomList[i]; break; }
+        if (roomList[i] && (roomList[i].id === currentRoomId || roomList[i].room_id === currentRoomId)) {
+          room = roomList[i];
+          break;
+        }
       }
     }
     var wtype = (room && (room.workspace_type || room.type)) || "";
-    var members = 1;
-    if (room) {
-      members = room.member_count || room.members_count || (room.members && room.members.length) || 1;
-    }
-    // Solo personal brainstorm only
-    if ((wtype === "personal_brainstorm" || wtype === "personal") && members <= 1) return true;
-    // Org / group / meeting / department / team: require trigger
-    return false;
+    var members = room ? (room.member_count || room.members_count || (room.members && room.members.length) || 1) : 1;
+    return (wtype === "personal_brainstorm" || wtype === "personal") && members <= 1;
   }
+  window.accdShouldInvokeAi = accdShouldInvokeAi;
 
   if (typeof sendMessage === "function") {
     var _smV2 = sendMessage;
@@ -7180,17 +7125,6 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 
 
-// ACCD-AI-TRIGGER-DEC10: group rooms require @AI (or explicit slide-reply to AI)
-function accdShouldInvokeAI(text, room) {
-  text = String(text || "");
-  var t = text.toLowerCase();
-  if (/\B@ai\b/i.test(text) || t.indexOf("@ai") >= 0) return true;
-  // personal brainstorm may auto-invoke if server says so — FE still allows
-  var wt = (room && (room.workspace_type || room.type || room.kind)) || "";
-  wt = String(wt).toLowerCase();
-  if (wt === "personal_brainstorm" || wt === "personal" || wt === "brainstorm") return true;
-  return false;
-}
 
 
 // ACCD-AI-PERSIST-DEC10

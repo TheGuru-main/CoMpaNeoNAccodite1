@@ -144,7 +144,11 @@ def seed_qa_into_grid(grid, *, use_finetuner: bool = True, jsonl_path: str = Non
         }
         if ft is not None:
             try:
-                ft.process_user_input(text=text, lang=meta["lang"], metadata=meta, store=True)
+                cal = ft.process_user_input(text=text, lang=meta["lang"], metadata=meta, store=False)
+                tp = ((cal.get("learning_unit") or {}).get("training_parameters") or {})
+                if tp.get("sample_weight"):
+                    meta["sample_weight"] = float(tp["sample_weight"])
+                meta["training_eligible"] = bool(tp.get("training_eligible", True))
             except Exception as e:
                 print("[seed_qa] ft", type(e).__name__)
         try:

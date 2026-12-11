@@ -126,6 +126,17 @@
                     </div>
                 </div>
             </section>
+<!-- ACCD-LANDING-STORY -->
+<section class="acd-landing-story" id="acdLandingStory">
+  <h3>What we offer</h3>
+  <p>One AI workspace that runs your code, places team knowledge on a deterministic grid, and collaborates in rooms — without renting a permanent cloud GPU seat for every user.</p>
+  <h3>Vision for the tech industry</h3>
+  <p>Ship agentic software that is multiplayer by default: shared rooms, HITL approvals, and instance brains that stay isolated per person and per organization.</p>
+  <h3>Smaller RAM, GPU, and CPU footprint</h3>
+  <p>Train heavy jobs off-box (Colab), serve compact weights on CPU with optional int8, stream tokens instead of buffering full pages, and keep embeddings aligned to a fixed GSP face so inference stays predictable on free-tier hosts.</p>
+  <h3>An agent that grows with you</h3>
+  <p>Accodite learns from your org rooms, approved replies, placed docs, and commands — scoped by PSTM and org instance grids so personal learning never leaks across tenants.</p>
+</section>
         </div>
 
         <!-- View: Login -->
@@ -375,38 +386,18 @@
             </div>
             <footer class="input-area" id="inputArea" hidden data-home-hide="1">
                 <div class="ws-composer-box">
-                    <div class="ws-composer-tools" style="display:flex;align-items:center;gap:0.25rem;flex-wrap:wrap;width:100%">
-                        <button type="button" id="btnAttachEye" class="icon-btn attach-btn" title="More attachments" aria-expanded="false">
-                            <i class="fa-solid fa-eye"></i>
-                        </button>
-                        <button type="button" id="btnMic" class="icon-btn attach-btn" title="Voice note">
-                            <i class="fa-solid fa-microphone"></i>
-                        </button>
-                        <button type="button" id="btnVoiceCall" class="icon-btn attach-btn ws-call-btn" title="Voice call">
-                            <i class="fa-solid fa-phone"></i>
-                        </button>
-                        <button type="button" id="btnVideoCall" class="icon-btn attach-btn ws-call-btn" title="Video call">
-                            <i class="fa-solid fa-video"></i>
-                        </button>
-                    </div>
-                    <div class="ws-attach-row" id="wsAttachTray" role="toolbar" aria-label="Attachments">
-                        <button type="button" id="btnAttachImage" class="icon-btn attach-btn" title="Image">
-                            <i class="fa-solid fa-image"></i>
-                        </button>
+                    <div class="ws-tools-ribbon" id="wsAttachTray" role="toolbar" aria-label="Room tools">
+                        <button type="button" id="btnAttachImage" class="ws-tool-pill" title="Image"><i class="fa-solid fa-image"></i><span>Image</span></button>
+                        <button type="button" id="btnAttachFile" class="ws-tool-pill" title="File or doc"><i class="fa-solid fa-paperclip"></i><span>File</span></button>
+                        <button type="button" id="btnShareVideo" class="ws-tool-pill" title="Video"><i class="fa-solid fa-film"></i><span>Video</span></button>
+                        <button type="button" id="btnShareRepo" class="ws-tool-pill" title="Repo"><i class="fa-solid fa-code-branch"></i><span>Repo</span></button>
+                        <button type="button" id="btnRoomDBase" class="ws-tool-pill" onclick="return window.acdOpenDBase && window.acdOpenDBase();"><i class="fa-solid fa-database"></i><span>DBase</span></button>
+                        <button type="button" id="btnRoomSheetS" class="ws-tool-pill" onclick="return window.acdOpenSheetS && window.acdOpenSheetS();"><i class="fa-solid fa-table-cells"></i><span>SheetS</span></button>
+                        <button type="button" id="btnRoomCode" class="ws-tool-pill" onclick="return window.acdOpenCodespace && window.acdOpenCodespace(event);"><i class="fa-solid fa-code"></i><span>Code</span></button>
                         <input type="file" id="imageInput" accept="image/*" style="display:none;" />
-                        <button type="button" id="btnAttachFile" class="icon-btn attach-btn" title="File / doc">
-                            <i class="fa-solid fa-paperclip"></i>
-                        </button>
                         <input type="file" id="fileInput" style="display:none;" />
-                        <button type="button" id="btnShareVideo" class="icon-btn attach-btn" title="Share video file">
-                            <i class="fa-solid fa-film"></i>
-                        </button>
                         <input type="file" id="videoInput" accept="video/*" style="display:none;" />
-                        <button type="button" id="btnShareRepo" class="icon-btn attach-btn" title="Share repo">
-                            <i class="fa-solid fa-code-branch"></i>
-                        </button>
                     </div>
-                    <p class="ws-attach-note" id="wsAttachNote">Add file / image / doc / repo — open eye to choose, then send.</p>
                     <div class="voice-rec-bar" id="voiceRecBar">
                         <button type="button" id="btnVoiceRecStart">Start</button>
                         <button type="button" id="btnVoiceRecStop">Stop</button>
@@ -414,8 +405,9 @@
                         <span id="voiceRecStack" style="flex:1;overflow:hidden;text-overflow:ellipsis"></span>
                     </div>
                     <div class="ws-input-row">
-                        <input type="text" id="promptInput" placeholder="Type or @AI to invoke the agent" />
-                        <button type="button" id="btnSend" class="send-btn"><i class="fa-solid fa-paper-plane"></i></button>
+                        <button type="button" id="btnMic" class="icon-btn attach-btn" title="Voice note"><i class="fa-solid fa-microphone"></i></button>
+                        <input type="text" id="promptInput" placeholder="Message room or @AI to run agent..." />
+                        <button type="button" id="btnSend" class="send-btn" title="Send"><i class="fa-solid fa-paper-plane"></i></button>
                     </div>
                 </div>
             </footer>
@@ -836,17 +828,7 @@
 <script src="js/gsp_repo_uid_patch.js"></script>
 
 
-<!-- ACCD-LANDING-STORY -->
-<section class="acd-landing-story" id="acdLandingStory">
-  <h3>What we offer</h3>
-  <p>One AI workspace that runs your code, places team knowledge on a deterministic grid, and collaborates in rooms — without renting a permanent cloud GPU seat for every user.</p>
-  <h3>Vision for the tech industry</h3>
-  <p>Ship agentic software that is multiplayer by default: shared rooms, HITL approvals, and instance brains that stay isolated per person and per organization.</p>
-  <h3>Smaller RAM, GPU, and CPU footprint</h3>
-  <p>Train heavy jobs off-box (Colab), serve compact weights on CPU with optional int8, stream tokens instead of buffering full pages, and keep embeddings aligned to a fixed GSP face so inference stays predictable on free-tier hosts.</p>
-  <h3>An agent that grows with you</h3>
-  <p>Accodite learns from your org rooms, approved replies, placed docs, and commands — scoped by PSTM and org instance grids so personal learning never leaks across tenants.</p>
-</section>
+
 
 </body>
 </html>

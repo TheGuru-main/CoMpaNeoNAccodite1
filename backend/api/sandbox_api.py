@@ -1680,10 +1680,20 @@ class DocsImportOfficeBody(BaseModel):
 
 @router.post("/docs/import_office")
 def docs_import_office(body: DocsImportOfficeBody, request: Request = None):
-    raise HTTPException(
-        501,
-        "Office import is not yet connected to the B2 document pipeline",
-    )
+    import base64
+    from memory.office_import import import_spreadsheet
+    from memory.grid_ns_api import place_ns_object
+    pt, pid = _doc_parent(body.parent_type, body.parent_repo, body.parent_id)
+    kind = _normalize_doc_kind(body.kind)
+    user, ownership = _resolve_docs_owner(request, pt, pid, kind, body.org_id)
+    user_phone, org_phone = _phones_from_ownership(user, ownership)
+    raw = base64.b64decode(body.payload_b64) if body.payload_b64 else None
+    parsed = import_spreadsheet(data=raw, filename=body.filename, url=body.url, payload_ref=body.payload_ref)
+    cells = parsed.get("cells") or {}
+    sample = [f"{ck}={cv.get('v') if isinstance(cv, dict) else cv}" for ck, cv in list(cells.items())[:64] if (cv.get("v") if isinstance(cv, dict) else cv)]
+    summary = f"import {parsed.get('format')} cells={len(cells)} rows={parsed.get('n_rows')} cols={parsed.get('n_cols')} {' '.join(sample)}"[:3500]
+    placed = place_ns_object(ns="sheets", object_name=body.doc_name, text=summary, description=body.description, media_type="spreadsheet", filename=body.filename, payload_ref=body.payload_ref or body.url, user_id=str(getattr(user, "id", "") or ""), org_id=str(getattr(ownership, "org_id", None) or body.org_id or ""), user_phone=user_phone, org_phone=org_phone, workspace_id=pid if pt == "room" else "", extra={"n_rows": parsed.get("n_rows"), "n_cols": parsed.get("n_cols"), "sheet_names": parsed.get("sheet_names")})
+    return {"ok": True, "parsed": {"format": parsed.get("format"), "cell_count": len(cells), "sheet_names": parsed.get("sheet_names")}, "place": placed}
 
 
 

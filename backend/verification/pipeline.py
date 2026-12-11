@@ -169,12 +169,6 @@ class VerificationPipeline:
         if lang != "python":
             return StageResult(name="lint", ok=True, skipped=True,
                                error=f"lint not implemented for {lang}")
-        # ruff first, then flake8, then py_compile as last resort
-        cmd = "ruff check {file} || flake8 {file} || python -m py_compile {file}"
-        res = self.runner.run_code(
-            source=source, filename="_lint_target.py", lang="bash",
-        )
-        # bash wrapper doesn't do our python; simpler: just compile
         res = self.runner.run_code(
             source=source, filename="_lint_target.py", lang="python",
         )

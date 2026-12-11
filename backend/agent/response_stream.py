@@ -51,8 +51,14 @@ except Exception:
 
 from typing import AsyncGenerator, Optional, Dict, Any
 
-import torch
-import torch.nn.functional as F
+try:
+    import torch
+    import torch.nn.functional as F
+    TORCH_AVAILABLE = True
+except ImportError:
+    torch = None
+    F = None
+    TORCH_AVAILABLE = False
 
 from model.ai_model import MiniCompanionAI
 from tokenizer import tokenize, normalize_lang

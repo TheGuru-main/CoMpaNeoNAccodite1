@@ -179,14 +179,28 @@ except Exception:
     except Exception:
         pass
 mixer = DataMixer()
-try:
-    web_crawler = WebCrawler(memory, data_mixer=mixer)
-except TypeError:
-    web_crawler = WebCrawler(memory)
 search_cache = SearchCache(ttl_seconds=300)
 memory_cache = MemoryCache()
-# Always bind WordUnderstanding to the shared process grid
-word_understanding = WordUnderstanding(memory)
+
+def _crawl_into_tenant_grid(url: str, *, user_id=None, org_id=None):
+    from integration import ensure_request_grid
+    grid = ensure_request_grid(user_id=user_id, org_id=org_id, prefer_platform=False)
+    if grid is None:
+        raise HTTPException(403, "Tenant instance grid unavailable for this account")
+    crawler = WebCrawler(grid, data_mixer=mixer)
+    text = crawler.crawl(url)
+    return grid.add_document(text, "en", source=url), len(text.split())
+
+def _bind_api_key_grid(api_key_obj):
+    if api_key_obj is None:
+        raise HTTPException(403, "Scoped user/org API key required")
+    from integration import ensure_request_grid
+    uid = str(getattr(api_key_obj, "user_id", "") or "") or None
+    oid = str(getattr(api_key_obj, "organization_id", "") or "") or None
+    grid = ensure_request_grid(user_id=uid, org_id=oid, prefer_platform=False)
+    if grid is None:
+        raise HTTPException(403, "Tenant instance grid unavailable for API key")
+    return grid
 
 # Load model if exists — paths independent of process CWD
 _BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -487,42 +501,12 @@ except Exception as _accd_boot_err:
 
 # Helpers
 
-# ACCD-ENCODE-ALIGN: same embed seats as training (chain identity → row)
-def _accd_embed_rows() -> int:
-    return max(8, int(os.environ.get("ACCD_EMBED_ROWS", "8192")))
-
-
-def encode_text(text: str, lang: str = "en") -> List[int]:
-    """Delegate to response_stream.encode_prompt — single token→row path."""
-    try:
-        from agent.response_stream import encode_prompt as _ep
-    except Exception:
-        from response_stream import encode_prompt as _ep
-    vocab = globals().get("tokenizer_vocab") or globals().get("VOCAB") or {}
-    if not isinstance(vocab, dict) or not vocab:
-        try:
-            import json, os
-            from pathlib import Path as _P
-            for cand in (
-                os.environ.get("ACCD_VOCAB_PATH"),
-                str(_P(os.environ.get("ACCD_MODEL_DIR", "models")) / "tokenizer_vocab.json"),
-                "tokenizer_vocab.json",
-            ):
-                if cand and _P(cand).is_file():
-                    vocab = json.loads(_P(cand).read_text(encoding="utf-8"))
-                    break
-        except Exception:
-            vocab = {"<pad>": 0, "<unk>": 1, "<start>": 2, "<end>": 3}
-    seat_meta = None
-    if isinstance(vocab, dict):
-        seat_meta = vocab.get("seat_meta") or vocab.get("_seat_meta")
-        if seat_meta is None and globals().get("_ACCD_TRAIN_SEAT"):
-            seat_meta = globals().get("_ACCD_TRAIN_SEAT")
-    return list(_ep(text, vocab, lang=lang, seat_meta=seat_meta))
-
-
 def decode_ids(ids: List[int]) -> str:
-    return ' '.join([reverse_vocab.get(i, '<unk>') for i in ids if i not in {0,2,3}])
+    from agent.response_stream import decode_token
+    tv = tokenizer_vocab or {}
+    rv = reverse_vocab or {}
+    words = [decode_token(i, rv, tv) for i in ids]
+    return " ".join(w for w in words if w)
 
 
 def generate_from_prompt(prompt: str, max_len: int, temperature: float) -> str:
@@ -552,7 +536,8 @@ def generate_from_prompt(prompt: str, max_len: int, temperature: float) -> str:
             "this space will hold the model's response.]"
         )
     if model is not None and tokenizer_vocab is not None:
-        input_ids = torch.tensor([encode_text(prompt)], dtype=torch.long).to(device)
+        from agent.response_stream import encode_prompt
+        input_ids = torch.tensor([encode_prompt(prompt, tokenizer_vocab)], dtype=torch.long).to(device)
         output_ids = []
         with torch.no_grad():
             for _ in range(max_len):
@@ -599,6 +584,7 @@ class GenerateRequest(BaseModel):
     prompt: str
     max_len: int = 500
     temperature: float = 0.8
+    language: Optional[str] = None
     workspace_name: Optional[str] = ""
     conversation_history: Optional[str] = ""
     temperament: str = "sanguine"
@@ -1617,12 +1603,11 @@ async def generate_in_workspace(
             for m in reversed(msgs)
         )
 
-        # Refresh temporal context when the room is used.
+        from integration import ensure_request_grid
+        ensure_request_grid(user_id=str(getattr(user, "id", "") or ""), org_id=str(ws.organization_id) if getattr(ws, "organization_id", None) else getattr(req, "org_id", None), prefer_platform=False)
         temporal_context = build_temporal_context()
-
         ws.temporal_context = temporal_context
-
-        memory_context = get_context_from_memory(req.prompt)
+        memory_context = get_context_from_memory(req.prompt, workspace_id=str(ws.id))
 
         project_context = {
             "project_name": ws.project_name,
@@ -1796,36 +1781,42 @@ async def generate_in_workspace(
         db.close()
 
 # General generation
+def _resolve_request_lang(req, user=None, text: str = "") -> str:
+    explicit = getattr(req, "language", None) or (getattr(user, "language", None) if user is not None else None)
+    if explicit and str(explicit).strip():
+        return normalize_lang(str(explicit).strip())
+    try:
+        from linguistic.linguistic import detect_language
+        return detect_language(text)
+    except Exception:
+        return "en"
+
 @app.post("/generate")
 async def generate(req: GenerateRequest, user: User = Depends(get_current_user)):
-    try:
-        from api_auth import enforce_rate_limit, prune_rate_limiter
-        enforce_rate_limit(_rate_client_id(user))
-        prune_rate_limiter()
-    except HTTPException:
-        raise
-    except Exception:
-        pass
-    context = get_context_from_memory(req.prompt)
-    prompt = build_prompt(
-        query=req.prompt,
-        context=context,
-        workspace_name=req.workspace_name,
-        conversation_history=req.conversation_history,
-        temperament=req.temperament
-    )
-    generated = generate_from_prompt(prompt, req.max_len, req.temperature)
-    follow_ups = generate_follow_ups(req.prompt, generated, detect_domain(req.prompt))
+    query = (req.prompt or "").strip()
+    if not query:
+        raise HTTPException(400, "Prompt cannot be empty.")
+    from integration import ensure_request_grid
+    ensure_request_grid(user_id=str(getattr(user, "id", "") or ""), org_id=getattr(req, "org_id", None))
+    req_lang = _resolve_request_lang(req, user=user, text=query)
+    analysis = _accd_general_analyze(query=query, language=req_lang, previous_context={"conversation_history": req.conversation_history or ""})
+    ws_id = getattr(req, "workspace_id", None) or getattr(req, "room_id", None)
+    memory_context = get_context_from_memory(query, workspace_id=ws_id)
+    prompt = _accd_general_prompt(req=req, analysis=analysis, memory_context=memory_context)
+    generated = generate_from_prompt(prompt, min(max(int(req.max_len), 1), 2048), max(float(req.temperature), 0.05))
     if not enforce_rules(generated, req.temperament):
-        generated = "I apologize, I cannot provide that answer."
-    return {"generated": generated, "follow_ups": follow_ups}
+        generated = "I apologize, but I cannot provide that answer."
+    generated = _accd_ft_filter_generated(generated, prompt=query, store=False)
+    follow_ups = generate_follow_ups(query, generated, analysis.get("domain") or detect_domain(query))
+    return {"generated": generated, "follow_ups": follow_ups, "analysis": analysis, "model": {"model_version": "1.0.0.1idr", "mode": "general"}}
 
 # Prediction
 @app.post("/predict")
 async def predict(req: PredictRequest, user: User = Depends(get_current_user)):
     if model is None or tokenizer_vocab is None:
         raise HTTPException(400, "Model not trained")
-    input_ids = torch.tensor([encode_text(req.text)], dtype=torch.long).to(device)
+    from agent.response_stream import encode_prompt
+    input_ids = torch.tensor([encode_prompt(req.text, tokenizer_vocab)], dtype=torch.long).to(device)
     with torch.no_grad():
         logits = model(input_ids)[0, -1, :]
         probs = F.softmax(logits, dim=-1)
@@ -1863,23 +1854,9 @@ async def research(req: ResearchRequest, user: User = Depends(get_current_user))
 
 # Crawl
 @app.post("/crawl")
-async def crawl_web(req: CrawlRequest, user: User = Depends(get_current_user)):
-    try:
-        from api_auth import enforce_rate_limit, heavy_rate_limiter
-        enforce_rate_limit(_rate_client_id(user), limiter=heavy_rate_limiter)
-    except HTTPException:
-        raise
-    except Exception:
-        pass
-    text = web_crawler.crawl(req.url)
-    doc_id = memory.add_document(text, "en", source=req.url)
-    
-    # Securely create the folder if it doesn't exist to avoid FileNotFoundError
-    os.makedirs('data', exist_ok=True)
-    with open('data/web_words.txt', 'a', encoding='utf-8') as f:
-        f.write(text + '\n')
-        
-    return {"message": "Crawled", "doc_id": doc_id, "words": len(text.split())}
+async def crawl_web(req: CrawlRequest, org_id: Optional[str] = None, user: User = Depends(get_current_user)):
+    doc_id, words = _crawl_into_tenant_grid(req.url, user_id=str(getattr(user, "id", "") or ""), org_id=org_id)
+    return {"message": "Crawled", "doc_id": doc_id, "words": words}
 
 
 # Train
@@ -2018,19 +1995,22 @@ async def public_tokenize(text: str, lang: str = "en", api_key: str = Depends(ve
     }
 
 @app.post("/api/v1/public/index")
-async def public_index(text: str, lang: str = "en", source: str = "", api_key: str = Depends(verify_api_key)):
-    doc_id = memory.add_document(text, lang, source)
-    return {"doc_id": doc_id, "message": "Document indexed"}
+async def public_index(text: str, lang: str = "en", source: str = "", api_key=Depends(verify_api_key)):
+    grid = _bind_api_key_grid(api_key)
+    return {"doc_id": grid.add_document(text, lang, source), "message": "Document indexed"}
 
 @app.post("/api/v1/public/crawl")
-async def public_crawl(url: str, api_key: str = Depends(verify_api_key)):
-    text = web_crawler.crawl(url)
-    doc_id = memory.add_document(text, "en", url)
-    return {"doc_id": doc_id, "words": len(text.split())}
+async def public_crawl(url: str, api_key=Depends(verify_api_key)):
+    if api_key is None:
+        raise HTTPException(403, "Scoped user/org API key required")
+    doc_id, words = _crawl_into_tenant_grid(url, user_id=str(getattr(api_key, "user_id", "") or "") or None, org_id=str(getattr(api_key, "organization_id", "") or "") or None)
+    return {"doc_id": doc_id, "words": words}
 
 @app.post("/api/v1/public/generate")
-async def public_generate(req: GenerateRequest, api_key: str = Depends(verify_api_key)):
-    context = get_context_from_memory(req.prompt)
+async def public_generate(req: GenerateRequest, api_key=Depends(verify_api_key)):
+    _bind_api_key_grid(api_key)
+    ws_id = getattr(req, "workspace_id", None) or getattr(req, "room_id", None)
+    context = get_context_from_memory(req.prompt, workspace_id=ws_id)
     prompt = build_prompt(
         query=req.prompt,
         context=context,
@@ -2365,198 +2345,7 @@ def _accd_general_prompt(
     )
 
 
-async def _accd_general_generate_v2(
-    req: GenerateRequest,
-):
-    """
-    General CoMpaNeoN generation endpoint.
 
-    This deliberately does not route ordinary conversation through the
-    Accodite coding job pipeline.
-    """
-
-    query = (req.prompt or "").strip()
-
-    if not query:
-        raise HTTPException(
-            400,
-            "Prompt cannot be empty.",
-        )
-
-    # ------------------------------------------------------------
-    # 1. UNDERSTAND
-    # ------------------------------------------------------------
-
-    analysis = _accd_general_analyze(
-        query=query,
-        language="en",
-        previous_context={
-            "conversation_history": (
-                req.conversation_history or ""
-            ),
-        },
-    )
-
-    # ------------------------------------------------------------
-    # 2. MEMORY
-    # ------------------------------------------------------------
-
-    try:
-        memory_context = get_context_from_memory(
-            query
-        )
-    except Exception as exc:
-        print(
-            "[ACCD-GENERAL] memory context skipped:",
-            type(exc).__name__,
-            exc,
-        )
-        memory_context = ""
-
-    # ------------------------------------------------------------
-    # 3. PROMPT
-    # ------------------------------------------------------------
-
-    prompt = _accd_general_prompt(
-        req=req,
-        analysis=analysis,
-        memory_context=memory_context,
-    )
-
-    # ------------------------------------------------------------
-    # 4. GENERATE
-    # ------------------------------------------------------------
-
-    generated = generate_from_prompt(
-        prompt,
-        min(max(int(req.max_len), 1), 2048),
-        max(float(req.temperature), 0.05),
-    )
-
-    # ------------------------------------------------------------
-    # 5. GLOBAL RESPONSE RULES
-    # ------------------------------------------------------------
-
-    if not enforce_rules(
-        generated,
-        req.temperament,
-    ):
-        generated = (
-            "I apologize, but I cannot provide "
-            "that answer."
-        )
-
-    # ACCD-GO3-FT-RESPONSE-FILTER
-    generated = _accd_ft_filter_generated(
-        generated,
-        prompt=(query if 'query' in dir() else getattr(req, 'prompt', '') if 'req' in dir() else ''),
-        store=False,
-    )
-
-    # ------------------------------------------------------------
-    # 6. FOLLOW-UP
-    # ------------------------------------------------------------
-
-    try:
-        follow_ups = generate_follow_ups(
-            query,
-            generated,
-            analysis.get("domain")
-            or detect_domain(query),
-        )
-    except Exception as exc:
-        print(
-            "[ACCD-GENERAL] follow-up skipped:",
-            type(exc).__name__,
-            exc,
-        )
-        follow_ups = []
-
-    # ------------------------------------------------------------
-    # 7. RESPONSE CONTRACT
-    # ------------------------------------------------------------
-
-    return {
-        "generated": generated,
-
-        "follow_ups": follow_ups,
-
-        "analysis": {
-            "language": analysis.get(
-                "language",
-                "en",
-            ),
-            "intent": analysis.get(
-                "intent",
-                "",
-            ),
-            "domain": analysis.get(
-                "domain",
-                "",
-            ),
-            "question_type": analysis.get(
-                "question_type",
-                "general",
-            ),
-            "question_approach": analysis.get(
-                "question_approach",
-                "direct_answer",
-            ),
-            "required_knowledge": analysis.get(
-                "required_knowledge",
-                [],
-            ),
-            "required_tools": analysis.get(
-                "required_tools",
-                [],
-            ),
-        },
-
-        "model": {
-            "model_version": "1.0.0.1idr",
-            "mode": "general",
-        },
-    }
-
-
-# ---------------------------------------------------------------------------
-# Rebind the existing /generate route.
-#
-# Changing both endpoint and dependant.call is important because FastAPI
-# constructs a dependant object when the route is registered.
-# ---------------------------------------------------------------------------
-
-try:
-    for _route in app.routes:
-        if (
-            getattr(_route, "path", None) == "/generate"
-            and "POST" in getattr(
-                _route,
-                "methods",
-                set(),
-            )
-        ):
-            _route.endpoint = _accd_general_generate_v2
-
-            if hasattr(
-                _route,
-                "dependant",
-            ):
-                _route.dependant.call = (
-                    _accd_general_generate_v2
-                )
-
-            print(
-                "[ACCD-GENERAL] /generate upgraded to general AI pipeline"
-            )
-            break
-
-except Exception as _accd_generate_rebind_error:
-    print(
-        "[ACCD-GENERAL] /generate rebind failed:",
-        type(_accd_generate_rebind_error).__name__,
-        _accd_generate_rebind_error,
-    )
 
 
 
@@ -3096,7 +2885,14 @@ except Exception as _e:
 
 
 # ACCD-RAG-INSTANCE-ONLY
-def get_context_from_memory(query: str) -> str:
+def _doc_allowed_for_room(doc: Any, workspace_id: Optional[str]) -> bool:
+    if not workspace_id or not isinstance(doc, dict):
+        return True
+    meta = doc.get("metadata") or doc.get("meta") or {}
+    doc_ws = str(meta.get("workspace_id") or "").strip()
+    return (not doc_ws) or (doc_ws == str(workspace_id).strip())
+
+def get_context_from_memory(query: str, *, workspace_id: Optional[str] = None) -> str:
     """Crawl bound instance grid only. Never platform."""
     q = (query or "").strip()
     if not q:
@@ -3138,6 +2934,8 @@ def get_context_from_memory(query: str) -> str:
             if did is not None and hasattr(grid, "documents"):
                 try:
                     doc = grid.documents.get(int(did))
+                    if not _doc_allowed_for_room(doc, workspace_id):
+                        continue
                     if isinstance(doc, dict) and doc.get("text"):
                         tx = str(doc["text"]).strip()
                 except Exception:
@@ -3149,7 +2947,7 @@ def get_context_from_memory(query: str) -> str:
             qtok = set(q.lower().split())
             scored = []
             for doc in (grid.documents or {}).values():
-                if not isinstance(doc, dict):
+                if not isinstance(doc, dict) or not _doc_allowed_for_room(doc, workspace_id):
                     continue
                 body = (doc.get("text") or "").strip()
                 if not body:

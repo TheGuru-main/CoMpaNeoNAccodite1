@@ -280,24 +280,60 @@ def load_instance_for_login(*, phone: str, org_phone: str = "", account_type: st
         print("[login] weights", type(e).__name__, e)
     return out
 
-# ACCD-OWNER-REF — API expected by main signup/org_create
+class InstanceGridError(RuntimeError):
+    pass
+
+GRID_NAME = "grid.pkl"
+
 class OwnerRef:
     def __init__(self, kind: str, owner_id: str):
         self.kind = "org" if str(kind) == "org" else "user"
         self.id = str(owner_id or "").strip()
+        if not self.id:
+            raise InstanceGridError("owner_id is required")
         self.key = f"{self.kind}:{self.id}"
 
-def grid_path(owner) -> Path:
-    if isinstance(owner, OwnerRef):
-        return instance_path(owner.key)
-    return instance_path(str(owner))
-
-def create_instance_grid(owner, platform_version: int = 1, allow_empty_if_no_platform: bool = True):
-    """Platform snapshot -> instance grid on disk. Returns path."""
+def instance_dir(owner: OwnerRef, base: Optional[str] = None) -> Path:
     if not isinstance(owner, OwnerRef):
         owner = OwnerRef("user", str(owner))
-    key = owner.key
-    g = load_instance_grid(key, create_if_missing=True)
-    path = save_instance_grid(key, g)
-    print("[instance_grid] create", key, "->", path, "docs", len(getattr(g, "documents", {}) or {}))
-    return Path(path)
+    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in owner.id)[:120]
+    return _root(base) / owner.kind / safe
+
+def grid_path(owner, base: Optional[str] = None) -> Path:
+    if isinstance(owner, OwnerRef):
+        return instance_dir(owner, base) / GRID_NAME
+    return instance_path(str(owner), base)
+
+def _validate_grid_snapshot(path: Path) -> None:
+    import json
+    p = Path(path)
+    if not p.is_file() or p.stat().st_size == 0:
+        raise InstanceGridError(f"missing or empty grid snapshot: {p}")
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or "documents" not in data:
+        raise InstanceGridError(f"malformed grid snapshot: {p}")
+
+def create_instance_grid(owner, platform_version: int = 1, allow_empty_if_no_platform: bool = True, base: Optional[str] = None) -> Path:
+    if not isinstance(owner, OwnerRef):
+        owner = OwnerRef("user", str(owner))
+    target = grid_path(owner, base)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    g = load_instance_grid(owner.key, create_if_missing=True, base=base)
+    if not allow_empty_if_no_platform and not getattr(g, "documents", None):
+        raise InstanceGridError(f"platform snapshot empty for {owner.key}")
+    from memory.memory_grid import save_grid
+    save_grid(g, str(target))
+    return target
+
+def snapshot_instance_grid(owner: OwnerRef, *, uploader=None, base: Optional[str] = None) -> str:
+    import time
+    from memory.artifact_policy import check_b2_key, gzip_file
+    src = grid_path(owner, base)
+    _validate_grid_snapshot(src)
+    ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    gz = instance_dir(owner, base) / "snapshots" / f"{ts}.json.gz"
+    gzip_file(src, gz)
+    key = check_b2_key(f"snapshots/{owner.kind}/{owner.id}/{ts}.json.gz")
+    if uploader is not None:
+        uploader(key, str(gz))
+    return key

@@ -951,58 +951,8 @@ class WordUnderstanding:
         except Exception:
             pass
 
-        # -------------------------------------------------------------
-        # ENRICHMENT
-        # -------------------------------------------------------------
-
-        enrichment = (
-            self._build_enrichment(
-                query=query,
-                domain=domain,
-            )
-        )
-
-        # -------------------------------------------------------------
-        # RETURN
-        # -------------------------------------------------------------
-
-        return {
-            "query": query,
-
-            "context": context,
-
-            "tokens": tokens,
-
-            "routes": routes,
-
-            "ranked_documents": ranked[:10],
-
-            "word_chain": {
-                "predictions": word_chain_result[
-                    "predictions"
-                ],
-                "pairs": word_chain_result[
-                    "pairs"
-                ],
-                "profile": word_chain_result[
-                    "profile"
-                ],
-            },
-
-            "symbols": enrichment[
-                "symbols"
-            ],
-
-            "code_terms": enrichment[
-                "code_terms"
-            ],
-
-            "directive": directive,
-
-            "domain": domain,
-
-            "language": lang,
-        }
+        self.memory_cache.set(query, context)
+        return context
 
 
 # =====================================================================

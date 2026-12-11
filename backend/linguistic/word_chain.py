@@ -1524,6 +1524,12 @@ class WordChain:
     # UTILITY
     # -------------------------------------------------------------------
 
+    def get_pairs(self, word: Optional[str] = None, limit: int = 32, **kwargs):
+        w = (word or kwargs.get("token") or "").strip()
+        if not w:
+            return []
+        return self.next_words(w, limit=limit)
+
     @staticmethod
     def _probability(
         count: int,
@@ -1706,17 +1712,3 @@ if __name__ == "__main__":
         chain.knowledge_profile()
     )
 
-    def get_pairs(self, word: str = None, limit: int = 32, **kwargs):
-        """ACCD-P0: pairs for WordUnderstanding._query_word_chain"""
-        w = (word or kwargs.get("token") or "").strip()
-        if not w:
-            return []
-        try:
-            return self.next_words(w, limit=limit) if hasattr(self, "next_words") else []
-        except TypeError:
-            try:
-                return self.next_words(w)
-            except Exception:
-                return []
-        except Exception:
-            return []

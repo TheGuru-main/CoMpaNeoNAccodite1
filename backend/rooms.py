@@ -425,7 +425,8 @@ async def remove_member(room_id: str, phone: str, user: User = Depends(get_curre
             raise HTTPException(403, "role cannot remove members")
         if WorkspaceMember is None:
             raise HTTPException(500, "membership table not available")
-        target = db.query(User).filter(User.phone == phone).first()
+        candidates = variants(phone) or [phone]
+        target = db.query(User).filter(User.phone.in_(candidates)).first()
         if target is None:
             raise HTTPException(404, "no user with that phone")
         m = db.query(WorkspaceMember).filter(
@@ -501,99 +502,6 @@ async def list_messages(
 async def post_ai_message(room_id: str, request: Request, body: dict = None):
     # ACCD-M1-POST-AI-FORWARD: only canonical fixed path
     return await _accd_post_ai_message_fixed(room_id, request, body)
-    body = body or {}
-    content = (body.get("content") or body.get("text") or "").strip()
-    if not content:
-        raise HTTPException(400, "content required")
-    content = content[:50000]
-
-    user = None
-    try:
-        from auth.auth import get_current_user
-        user = await get_current_user(request)
-    except Exception:
-        try:
-            from auth import get_current_user as gcu
-            user = await gcu(request)
-        except Exception:
-            user = None
-
-    db = None
-    try:
-        from database import SessionLocal
-        db = SessionLocal()
-    except Exception:
-        pass
-
-    # Prefer existing room message helpers if present
-    try:
-        # resolve membership soft — fail closed only if room missing
-        rid = str(room_id)
-        meta = {
-            "role": "assistant",
-            "source": "stream",
-            "ref_message_id": body.get("ref_message_id"),
-            "prompt": (body.get("prompt") or "")[:2000],
-        }
-        # Try common model names
-        msg_id = None
-        if db is not None:
-            try:
-                from sqlalchemy import text as sa_text
-                import uuid
-                msg_id = str(uuid.uuid4())
-                # Minimal insert compatible with typical messages schema
-                db.execute(
-                    sa_text(
-                        """
-                        INSERT INTO messages (id, room_id, sender_id, content, role, created_at)
-                        VALUES (:id, :room_id, :sender_id, :content, :role, NOW())
-                        """
-                    ),
-                    {
-                        "id": msg_id,
-                        "room_id": rid,
-                        "sender_id": str(getattr(user, "id", None) or "") or None,
-                        "content": content,
-                        "role": "assistant",
-                    },
-                )
-                db.commit()
-                return {"ok": True, "message_id": msg_id, "role": "assistant", "content": content}
-            except Exception as e1:
-                try:
-                    db.rollback()
-                except Exception:
-                    pass
-                # Fallback: columns may differ — try content-only style used elsewhere
-                print("[rooms] ai persist primary:", type(e1).__name__, e1)
-                try:
-                    import uuid
-                    msg_id = str(uuid.uuid4())
-                    db.execute(
-                        sa_text(
-                            """
-                            INSERT INTO messages (id, room_id, content, is_ai, created_at)
-                            VALUES (:id, :room_id, :content, true, NOW())
-                            """
-                        ),
-                        {"id": msg_id, "room_id": rid, "content": content},
-                    )
-                    db.commit()
-                    return {"ok": True, "message_id": msg_id, "role": "assistant"}
-                except Exception as e2:
-                    try:
-                        db.rollback()
-                    except Exception:
-                        pass
-                    raise HTTPException(500, f"ai persist failed: {type(e2).__name__}: {e2}") from e2
-        raise HTTPException(503, "database unavailable for ai persist")
-    finally:
-        if db is not None:
-            try:
-                db.close()
-            except Exception:
-                pass
 
 
 @router.post("/{room_id}/messages")
@@ -1047,15 +955,7 @@ async def match_contacts(
         db.close()
 
 
-# ============================================================================
-# CONTACT MATCH (phone book lookup)
-# ============================================================================
 
-contacts_router = APIRouter(prefix="/contacts", tags=["contacts"])
-
-
-class MatchContactsReq(BaseModel):
-    phones: List[str] = Field(default_factory=list)
 
 
 
@@ -1212,56 +1112,6 @@ async def delete_message(
     finally:
         db.close()
 
-# --- P0 AI persist Message ORM helper (append) ---
-async def _persist_ai_message_orm(room_id: str, content: str, user_id=None, ref_message_id=None, prompt: str = ""):
-    """Persist streamed AI with Message ORM: workspace_id + role=ai. No room_id column."""
-    content = (content or "").strip()[:50000]
-    if not content:
-        raise HTTPException(400, "content required")
-    db = SessionLocal()
-    try:
-        ws = _accd_resolve_workspace(db, room_id)
-        if ws is None:
-            raise HTTPException(404, "room not found")
-        import uuid as _uuid
-        _ref = None
-        if ref_message_id:
-            try:
-                _ref = _uuid.UUID(str(ref_message_id))
-            except Exception:
-                _ref = None
-        row = Message(
-            workspace_id=ws.id,
-            user_id=user_id,
-            role="ai",
-            content=content,
-            replies_to=_ref,
-        )
-        db.add(row)
-        db.commit()
-        db.refresh(row)
-        return {
-            "ok": True,
-            "message_id": str(row.id),
-            "role": "ai",
-            "content": content,
-            "full_name": "Accodite",
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        try:
-            db.rollback()
-        except Exception:
-            pass
-        raise HTTPException(500, f"ai persist failed: {type(e).__name__}: {e}") from e
-    finally:
-        db.close()
-
-# =============================================================================
-# MARATHON P0-A — stream AI persist (EOF rebind, dedupe-safe)
-# Same Message schema as server AI: workspace_id + role="ai"
-# =============================================================================
 async def _accd_post_ai_message_fixed(room_id: str, request: Request, body: dict = None):
     body = body or {}
     if not body:
@@ -1337,18 +1187,6 @@ async def _accd_post_ai_message_fixed(room_id: str, request: Request, body: dict
         db.close()
 
 
-if not getattr(router, "_accd_ai_persist_fixed", False):
-    for _r in list(getattr(router, "routes", []) or []):
-        _path = str(getattr(_r, "path", "") or "")
-        _methods = set(getattr(_r, "methods", None) or [])
-        if _path.endswith("/messages/ai") and ("POST" in _methods or not _methods):
-            _r.endpoint = _accd_post_ai_message_fixed
-            if hasattr(_r, "dependant") and getattr(_r, "dependant", None) is not None:
-                try:
-                    _r.dependant.call = _accd_post_ai_message_fixed
-                except Exception:
-                    pass
-    router._accd_ai_persist_fixed = True
 
 
 # ACCD-AI-APPEND-ONE

@@ -121,7 +121,7 @@ async def create_org_room(
             organization_id=org.id,
             workspace_type=req.workspace_type,
             project_name=req.name.strip(),
-            project_domain=req.domain or "general",
+            project_domain=(req.department or req.domain or "general").strip(),
             ai_invocation="@AI",
             brain_uid=org.ai_uid,
         )
@@ -168,6 +168,13 @@ async def list_org_rooms(
             Workspace.organization_id == org_id,
             Workspace.workspace_type.in_(list(ORG_ROOM_TYPES)),
         )
+        if m.role not in {ROLE_CEO, ROLE_C_SUITE, ROLE_HR}:
+            from db.models_org import WorkspaceMember
+            member_ws = db.query(WorkspaceMember.workspace_id).filter(
+                WorkspaceMember.user_id == user.id,
+                WorkspaceMember.removed_at.is_(None),
+            )
+            q = q.filter(Workspace.id.in_(member_ws))
         if workspace_type:
             q = q.filter(Workspace.workspace_type == workspace_type)
         if hasattr(Workspace, "deleted_at"):

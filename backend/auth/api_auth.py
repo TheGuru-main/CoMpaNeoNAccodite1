@@ -35,15 +35,15 @@ def get_db():
     finally:
         db.close()
 
-def verify_api_key(x_api_key: str = Header(None), db: Session = Depends(get_db)) -> bool:
-    if ENV_API_KEY and x_api_key == ENV_API_KEY:
-        return True
+def verify_api_key(x_api_key: str = Header(None), db: Session = Depends(get_db)):
     if not x_api_key:
         raise HTTPException(401, "API key required")
+    if ENV_API_KEY and x_api_key == ENV_API_KEY:
+        return None
     key_obj = db.query(APIKey).filter(APIKey.key == x_api_key, APIKey.is_active == True).first()
     if not key_obj:
         raise HTTPException(401, "Invalid API key")
-    return True
+    return key_obj
 
 class RateLimiter:
     def __init__(self, max_requests=60, window_seconds=60):

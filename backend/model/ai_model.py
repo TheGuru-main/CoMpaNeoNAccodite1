@@ -446,6 +446,26 @@ class MiniCompanionAI(nn.Module):
         h = self.ln_final(h)
         return self.fc_out(h)
 
+    def encode_semantic_vector(self, token_ids: List[int], *, role: str = "query"):
+        """Project token IDs through token_embedding + block[0] Q/K weights for zero-overhead RAG matching."""
+        if not TORCH_AVAILABLE or not token_ids:
+            return None
+        with torch.no_grad():
+            dev = next(self.parameters()).device
+            ids = [max(0, int(i)) for i in token_ids[:256] if int(i) >= 0]
+            if not ids:
+                return None
+            x = torch.tensor([ids], dtype=torch.long, device=dev)
+            h = self.token_embedding(x)
+            if len(self.blocks) > 0:
+                blk = self.blocks[0]
+                h_norm = blk.norm1(h)
+                proj = blk.attn.k_linear(h_norm) if role == "key" else blk.attn.q_linear(h_norm)
+            else:
+                proj = h
+            vec = F.normalize(proj.mean(dim=1).squeeze(0).float(), p=2, dim=-1)
+            return vec
+
 
 # ============================================================================
 # HELPERS

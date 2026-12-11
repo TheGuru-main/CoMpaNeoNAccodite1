@@ -244,13 +244,7 @@ class CrawlerRetrieval:
             )
         )
 
-        cols = int(
-            getattr(
-                self.memory,
-                "cols",
-                26,
-            )
-        )
+        cols = int(getattr(self.memory, "cols", 1331))
 
         rows = max(
             rows,
@@ -646,6 +640,22 @@ class CrawlerRetrieval:
             [],
         )
 
+        q_vec = None
+        live_model, live_vocab = None, None
+        try:
+            import main as _m
+            live_model = getattr(_m, "model", None)
+            live_vocab = getattr(_m, "tokenizer_vocab", None)
+            if live_model is not None and live_vocab and hasattr(live_model, "encode_semantic_vector"):
+                from agent.response_stream import encode_prompt
+                q_ids = encode_prompt(query, live_vocab, lang=lang)
+                q_vec = live_model.encode_semantic_vector(q_ids, role="query")
+        except Exception:
+            q_vec = None
+
+        import re as _re, math as _math
+        q_terms = {w.lower() for w in _re.findall(r"[A-Za-z0-9_]+", query) if len(w) >= 2}
+
         ranked: List[
             Dict[str, Any]
         ] = []
@@ -691,6 +701,24 @@ class CrawlerRetrieval:
                 lang=lang,
             )
 
+            sem_sim = 0.0
+            if q_vec is not None and live_model is not None and live_vocab:
+                try:
+                    from agent.response_stream import encode_prompt
+                    d_ids = encode_prompt(text[:1200], live_vocab, lang=lang)
+                    k_vec = live_model.encode_semantic_vector(d_ids, role="key")
+                    if k_vec is not None and k_vec.shape == q_vec.shape:
+                        sem_sim = max(0.0, float((q_vec * k_vec).sum().item()))
+                except Exception:
+                    sem_sim = 0.0
+            else:
+                d_terms = {w.lower() for w in _re.findall(r"[A-Za-z0-9_]+", text[:1200]) if len(w) >= 2}
+                if q_terms and d_terms:
+                    sem_sim = len(q_terms & d_terms) / _math.sqrt(len(q_terms) * len(d_terms))
+            blended_score = round(float(result["total"]) + (0.35 * sem_sim), 4)
+            scores_map = dict(result.get("scores") or {})
+            scores_map["semantic_qkv"] = round(sem_sim, 4)
+
             ranked.append({
                 "doc_id": candidate[
                     "doc_id"
@@ -698,14 +726,9 @@ class CrawlerRetrieval:
 
                 "text": text,
 
-                "score": result[
-                    "total"
-                ],
+                "score": blended_score,
 
-                "scores": result.get(
-                    "scores",
-                    {},
-                ),
+                "scores": scores_map,
 
                 "encounters": candidate.get(
                     "encounters",

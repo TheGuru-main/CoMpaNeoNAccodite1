@@ -1605,6 +1605,54 @@ class FineTunerAndWeightScalar:
     # COMPLEXITY WEIGHT
     # ======================================================================
 
+    def chi_square_domain_score(self, tokens: List[Any], primary_domain: str) -> float:
+        toks = [str(tok).lower() for tok in (tokens or []) if str(tok).strip()]
+        n = max(len(toks), 1)
+        signals = DOMAIN_SIGNALS.get(primary_domain) or set()
+        if not signals:
+            return 1.0
+        obs_in = sum(1 for tok in toks if tok in signals)
+        obs_out = max(0, n - obs_in)
+        exp_in = max(0.25, n * 0.12)
+        exp_out = max(0.25, n * 0.88)
+        chi2 = ((obs_in - exp_in) ** 2) / exp_in + ((obs_out - exp_out) ** 2) / exp_out
+        return round(min(1.35, max(0.85, 0.90 + 0.45 * (1.0 - math.exp(-chi2 / 6.0)))), 4)
+
+    def semantic_curve_weight(self, structure: Dict[str, Any], confidence: float = 0.5) -> float:
+        tok_n = int(structure.get("token_count", 0))
+        density = min(1.0, tok_n / 60.0)
+        x = 0.55 * density + 0.45 * max(0.0, min(1.0, float(confidence)))
+        curve = 0.85 + (0.50 / (1.0 + math.exp(-7.0 * (x - 0.45))))
+        return round(curve, 4)
+
+    def cross_merge_qa_with_datamixer(self, qa_records: List[Dict[str, Any]], max_pairs: int = 24) -> List[Dict[str, Any]]:
+        if not qa_records or len(qa_records) < 2:
+            return []
+        by_dom: Dict[str, List[Dict[str, Any]]] = {}
+        for r in qa_records:
+            by_dom.setdefault(str(r.get("domain") or "general"), []).append(r)
+        pairs = [("coding", "cyber_security"), ("workspace_and_org_rooms", "hitl_and_approval_workflows"), ("mathematics", "gsp_memory_and_retrieval"), ("debugging_and_verification", "terminal_and_runtime_ops")]
+        merged: List[Dict[str, Any]] = []
+        for d1, d2 in pairs:
+            l1, l2 = by_dom.get(d1) or [], by_dom.get(d2) or []
+            for a, b in zip(l1[:6], l2[:6]):
+                if len(merged) >= max_pairs:
+                    break
+                q1 = (a.get("question") or a.get("instruction") or "").strip()
+                a1 = (a.get("answer") or a.get("response") or "").strip()
+                q2 = (b.get("question") or b.get("instruction") or "").strip()
+                a2 = (b.get("answer") or b.get("response") or "").strip()
+                blended = f"{a1}\n\n[Cross-Domain Check ({d2})]: {a2}"
+                if self.data_mixer is not None and hasattr(self.data_mixer, "mix"):
+                    try:
+                        mixed = self.data_mixer.mix([a1, a2])
+                        if isinstance(mixed, str) and mixed.strip():
+                            blended = mixed.strip()
+                    except Exception:
+                        pass
+                merged.append({"format": "scale_ai_cross_merge", "domain": f"{d1}+{d2}", "lang": a.get("lang") or "en", "weight": 1.40, "instruction": f"{q1} Also address: {q2}", "response": blended})
+        return merged
+
     def complexity_weight(
         self,
         structure: Dict[
@@ -2139,11 +2187,9 @@ class FineTunerAndWeightScalar:
             )
         )
 
-        profile.complexity = (
-            self.complexity_weight(
-                structure
-            )
-        )
+        base_c = self.complexity_weight(structure)
+        sem_c = self.semantic_curve_weight(structure, domain.confidence)
+        profile.complexity = round((base_c + sem_c) / 2.0, 4)
 
         profile.final = (
 
@@ -2350,18 +2396,9 @@ class FineTunerAndWeightScalar:
             )
         )
 
-        weights = (
-            self.calculate_weights(
-
-                language,
-
-                structure,
-
-                domain,
-
-                validation,
-            )
-        )
+        weights = self.calculate_weights(language, structure, domain, validation)
+        chi_mul = self.chi_square_domain_score(tokens, domain.primary_domain)
+        weights.final = round(max(MIN_WEIGHT, min(MAX_WEIGHT, weights.final * chi_mul)), 4)
 
         training_parameters = (
             self.build_training_parameters(

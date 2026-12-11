@@ -125,6 +125,7 @@ def seed_qa_into_grid(grid, *, use_finetuner: bool = True, jsonl_path: str = Non
         try:
             from training.fine_tuner_and_weight_scalar import FineTunerAndWeightScalar
             ft = FineTunerAndWeightScalar(memory_grid=grid)
+            batch = batch + ft.cross_merge_qa_with_datamixer(batch, max_pairs=24)
         except Exception as e:
             print("[seed_qa] FineTuner skip", e)
     n = 0

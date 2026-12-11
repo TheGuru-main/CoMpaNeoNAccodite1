@@ -450,3 +450,26 @@ body.logged-in .acd-float-box { display: none !important; }
   .acd-fb-5, .acd-fb-6 { display: none; }
   .acd-float-box { font-size: 0.65rem; padding: 6px 10px; }
 }
+
+/* ACCD-LANDING-CARD-BACKGROUNDS */
+.acd-slide[data-slide="0"] {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.84), rgba(12, 74, 110, 0.78)), url("assets/card-org.png") center/cover no-repeat !important;
+}
+.acd-slide[data-slide="1"] {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.85), rgba(30, 27, 75, 0.80)), url("assets/card-tech.png") center/cover no-repeat !important;
+}
+.acd-slide[data-slide="2"] {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.84), rgba(19, 78, 74, 0.78)), url("assets/card-ai.png") center/cover no-repeat !important;
+}
+.acd-slide[data-slide="3"] {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.84), rgba(88, 28, 135, 0.76)), url("assets/card-friends.png") center/cover no-repeat !important;
+}
+.acd-pillar-card:nth-child(1) {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.88), rgba(30, 27, 75, 0.84)), url("assets/card-tech.png") center/cover no-repeat !important;
+}
+.acd-pillar-card:nth-child(2) {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.88), rgba(12, 74, 110, 0.84)), url("assets/card-org.png") center/cover no-repeat !important;
+}
+.acd-pillar-card:nth-child(3) {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.88), rgba(88, 28, 135, 0.80)), url("assets/card-friends.png") center/cover no-repeat !important;
+}

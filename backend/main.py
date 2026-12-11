@@ -2695,6 +2695,8 @@ try:
                     "text": _final_acc,
                     "stream_text": _final_acc,
                 }, ensure_ascii=False) + "\n\n"
+            if (_final_acc or "").strip() and not enforce_rules(_final_acc, req.temperament):
+                _final_acc = "I apologize, but I cannot provide that answer."
             if (_final_acc or "").strip() and not _persisted:
                 try:
                     from agent.stream_persist import persist_stream_ai_reply

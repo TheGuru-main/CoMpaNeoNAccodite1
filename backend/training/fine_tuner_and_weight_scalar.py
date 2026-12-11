@@ -1533,28 +1533,14 @@ class FineTunerAndWeightScalar:
     # LANGUAGE WEIGHT
     # ======================================================================
 
-    def language_weight(
-        self,
-        profile: LanguageProfile,
-    ) -> float:
+    REGISTERED_LANGUAGES = {"en", "yo", "ig", "ha", "pcm", "fr", "de", "ar", "zh", "es", "pt", "sw", "zu", "am", "hi", "ru", "ja", "ko"}
 
-        if (
-            profile.multilingual
-        ):
-
-            return min(
-                1.0
-                + (
-                    0.10
-                    * (
-                        profile.language_count
-                        - 1
-                    )
-                ),
-                1.50,
-            )
-
-        return 1.0
+    def language_weight(self, profile: LanguageProfile) -> float:
+        lang = (profile.primary_language or "en").lower().split("-")[0]
+        bonus = 0.25 if (lang in self.REGISTERED_LANGUAGES and lang != "en") else 0.0
+        if profile.multilingual:
+            return min(1.0 + bonus + (0.10 * (profile.language_count - 1)), 1.50)
+        return min(1.0 + bonus, 1.50)
 
     # ======================================================================
     # STRUCTURE WEIGHT

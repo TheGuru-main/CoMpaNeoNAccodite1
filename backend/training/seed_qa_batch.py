@@ -69,15 +69,17 @@ SEED_QA_BATCH: List[Dict[str, str]] = [
 ]
 
 def qa_to_text(item: Dict[str, str]) -> str:
-    q = (item.get("question") or item.get("in") or "").strip()
-    a = (item.get("answer") or item.get("out") or "").strip()
-    dom = item.get("domain") or ""
-    room = item.get("room") or ""
-    parts = [f"Domain: {dom}"]
-    if room:
-        parts.append(f"Room: {room}")
-    parts.append(f"Question: {q}")
-    parts.append(f"Answer: {a}")
+    q = (item.get("question") or item.get("instruction") or item.get("in") or "").strip()
+    a = (item.get("answer") or item.get("response") or item.get("out") or "").strip()
+    ctx = (item.get("context") or "").strip()
+    rubric = (item.get("rubric") or "").strip()
+    parts = [f"Domain: {item.get('domain') or ''} | Lang: {item.get('lang') or 'en'}"]
+    if ctx:
+        parts.append(f"Context: {ctx}")
+    parts.append(f"Instruction: {q}")
+    if rubric:
+        parts.append(f"Rubric: {rubric}")
+    parts.append(f"Response: {a}")
     return "\n\n".join(parts)
 
 def load_qa_jsonl(path) -> List[Dict[str, str]]:
@@ -91,7 +93,7 @@ def load_qa_jsonl(path) -> List[Dict[str, str]]:
             continue
         try:
             rec = json.loads(line)
-            if isinstance(rec, dict) and (rec.get("question") or rec.get("in")):
+            if isinstance(rec, dict) and (rec.get("question") or rec.get("instruction") or rec.get("in")):
                 out.append(rec)
         except Exception:
             continue
@@ -109,7 +111,7 @@ def all_qa_records(jsonl_path: Optional[str] = None) -> List[Dict[str, str]]:
     seen = set()
     uniq = []
     for it in batch:
-        k = (it.get("question") or it.get("in") or "").strip().lower()
+        k = (it.get("question") or it.get("instruction") or it.get("in") or "").strip().lower()
         if not k or k in seen:
             continue
         seen.add(k)

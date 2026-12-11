@@ -263,15 +263,35 @@ _KEYMAPS: Dict[str, List[str]] = {
         "ñáéíóúü",
     ],
 
-    # ------------------------------------------------------------------------
-    # German extended characters
-    # ------------------------------------------------------------------------
-    "de_ext": [
-        "qwertzuiop",
-        "asdfghjkl",
-        "yxcvbnm",
-        "äöüß",
-    ],
+    "de_ext": ["qwertzuiop", "asdfghjkl", "yxcvbnm", "äöüß"],
+    "pcm": ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
+    "sw": ["qwertyuiop", "asdfghjkl", "zxcvbnm"],
+    "zu": ["qwertyuiop", "asdfghjkl", "zxcvbnm", "ɓɗɠ"],
+    "am": ["ሀለሐመሠረሰሸቀበተቸኀነኘአከኸወዐዘዠየደጀገጠጨጰጸፀፈፐ"],
+    "hi": ["कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह", "अआइईउऊएऐओऔ"],
+    "ru": ["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбюё"],
+    "ja": ["あいうえおかきくけこさしすせそ", "たちつてとなにぬねのはひふへほ", "まみむめもやゆよらりるれろわをん"],
+    "ko": ["ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "ㅋㅌㅊㅍㅠㅜㅡ"],
+}
+LANGUAGE_SAMPLES: Dict[str, List[str]] = {
+    "en": ["Good morning team, let us review the release checklist.", "Place the Q4 budget record into DBase.", "Verify syntax and pause for approval before committing."],
+    "yo": ["Báwo ni iṣẹ́ òní ṣe ń lọ nínú yàrá wa?", "Fi àkọsílẹ̀ ìnáwó tuntun sínú DBase.", "Ṣàyẹ̀wò kóòdù kí o tó fọwọ́ sí àtúnṣe."],
+    "ig": ["Ndeewo ndị otu, ka anyị lelee ọrụ taa.", "Tinye ndekọ ego ọhụrụ n'ime DBase.", "Lelee koodu tupu ị kwado mgbanwe."],
+    "ha": ["Sannu team, mu duba jadawalin aikin yau.", "Saka sabon bayanin kasafi a cikin DBase.", "Tabbatar da lambar kafin amincewa da gyara."],
+    "pcm": ["How far team, make we check di release plan today.", "Put di new budget record inside DBase sharp sharp.", "Check di code well well before you approve am."],
+    "fr": ["Bonjour équipe, passons en revue le plan de livraison.", "Enregistrez le budget trimestriel dans DBase.", "Vérifiez la syntaxe avant de valider la modification."],
+    "de": ["Guten Morgen Team, prüfen wir den Freigabeplan.", "Speichern Sie das Quartalsbudget in DBase.", "Syntax prüfen und vor dem Speichern freigeben."],
+    "ar": ["صباح الخير للفريق، دعونا نراجع خطة الإصدار اليوم.", "أضف سجل الميزانية الجديد إلى قاعدة DBase.", "تحقق من صحة الكود قبل اعتماد التعديل."],
+    "zh": ["团队早上好，我们来检查今天的发布清单。", "将第四季度预算记录存入 DBase。", "提交修改前请先验证语法并确认审批。"],
+    "es": ["Buenos días equipo, revisemos el plan de entrega.", "Guarda el registro del presupuesto en DBase.", "Verifica la sintaxis antes de aprobar el cambio."],
+    "pt": ["Bom dia equipe, vamos revisar o plano de entrega.", "Salve o registro do orçamento no DBase.", "Verifique a sintaxe antes de aprovar a alteração."],
+    "sw": ["Habari za asubuhi timu, tukague mpango wa leo.", "Weka rekodi mpya ya bajeti ndani ya DBase.", "Hakiki msimbo kabla ya kuidhinisha mabadiliko."],
+    "zu": ["Sawubona thimu, asibuyekeze uhlelo lwanamuhla.", "Faka irekhodi elisha lesabelomali ku-DBase.", "Hlola ikhodi ngaphambi kokugunyaza ushintsho."],
+    "am": ["እንደምን አደራችሁ ቡድን፣ የዛሬውን እቅድ እንገምግም።", "አዲሱን የበጀት መዝገብ በDBase ውስጥ ያስቀምጡ።", "ለውጡን ከማጽደቅዎ በፊት ኮዱን ያረጋግጡ።"],
+    "hi": ["सुप्रभात टीम, आइए आज की रिलीज़ योजना की समीक्षा करें।", "नया बजट रिकॉर्ड DBase में सुरक्षित करें।", "बदलाव को मंजूरी देने से पहले सिंटैक्स जांचें।"],
+    "ru": ["Доброе утро, команда, проверим план релиза.", "Сохраните запись бюджета в DBase.", "Проверьте синтаксис перед подтверждением изменений."],
+    "ja": ["おはようございます、今日のリリース計画を確認しましょう。", "新しい予算レコードをDBaseに保存してください。", "変更を承認する前に構文を検証してください。"],
+    "ko": ["좋은 아침입니다 팀, 오늘 배포 계획을 검토합시다.", "새 예산 기록을 DBase에 저장하세요.", "변경 사항을 승인하기 전에 구문을 확인하세요."],
 }
 
 
@@ -298,6 +318,17 @@ _LANGUAGE_ALIASES = {
     "hausa": "ha",
     "spanish": "es",
     "portuguese": "pt",
+    "pidgin": "pcm",
+    "nigerian pidgin": "pcm",
+    "swahili": "sw",
+    "kiswahili": "sw",
+    "zulu": "zu",
+    "isizulu": "zu",
+    "amharic": "am",
+    "hindi": "hi",
+    "russian": "ru",
+    "japanese": "ja",
+    "korean": "ko",
 }
 
 

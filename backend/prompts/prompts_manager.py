@@ -567,6 +567,46 @@ def normalize_temperament(value: Optional[str]) -> str:
     return key if key in TEMPERAMENT_PROFILES else DEFAULT_TEMPERAMENT
 
 
+def language_if_directive(lang: Optional[str]) -> str:
+    code = (lang or "en").strip().lower().split("-")[0]
+    if code == "yo":
+        rule = "Respond in natural Yoruba (Èdè Yorùbá) with accurate diacritics; keep code, file paths, and tool markers in English."
+    elif code == "ig":
+        rule = "Respond in natural Igbo (Asụsụ Igbo); keep code, file paths, and tool markers in English."
+    elif code == "ha":
+        rule = "Respond in natural Hausa (Harshen Hausa); keep code, file paths, and tool markers in English."
+    elif code == "pcm":
+        rule = "Respond in clear, respectful Nigerian Pidgin; keep code, file paths, and tool markers in English."
+    elif code == "fr":
+        rule = "Respond in clear, professional French (Français); keep code, file paths, and tool markers in English."
+    elif code == "ar":
+        rule = "Respond in clear Modern Standard Arabic (العربية); keep code, file paths, and tool markers in English."
+    elif code == "sw":
+        rule = "Respond in clear Swahili (Kiswahili); keep code, file paths, and tool markers in English."
+    elif code == "de":
+        rule = "Respond in clear German (Deutsch); keep code, file paths, and tool markers in English."
+    elif code == "es":
+        rule = "Respond in clear Spanish (Español); keep code, file paths, and tool markers in English."
+    elif code == "pt":
+        rule = "Respond in clear Portuguese (Português); keep code, file paths, and tool markers in English."
+    elif code == "zh":
+        rule = "Respond in clear Simplified Chinese (中文); keep code, file paths, and tool markers in English."
+    elif code == "ja":
+        rule = "Respond in polite, clear Japanese (日本語); keep code, file paths, and tool markers in English."
+    elif code == "ko":
+        rule = "Respond in clear Korean (한국어); keep code, file paths, and tool markers in English."
+    elif code == "hi":
+        rule = "Respond in clear Hindi (हिन्दी); keep code, file paths, and tool markers in English."
+    elif code == "ru":
+        rule = "Respond in clear Russian (Русский); keep code, file paths, and tool markers in English."
+    elif code == "zu":
+        rule = "Respond in clear isiZulu; keep code, file paths, and tool markers in English."
+    elif code == "am":
+        rule = "Respond in clear Amharic (አማርኛ); keep code, file paths, and tool markers in English."
+    else:
+        rule = "Respond in clear, concise English."
+    return f"LANGUAGE ROUTING ({code}): {rule}"
+
 def temperament_directive(key: str) -> str:
     key = normalize_temperament(key)
     return (
@@ -1694,6 +1734,7 @@ class PromptManager:
                 pass
         temp_key = normalize_temperament(temp)
         parts.append(f"Country: {c} | Language: {lang} | Temperament: {temp_key}")
+        parts.append(language_if_directive(lang))
         # Board / plan / research templates when domain matches PROMPTS keys
         _dom = (domain or "").strip().lower()
         if _dom in ("research", "plan", "board", "board_light") and _dom in PROMPTS:

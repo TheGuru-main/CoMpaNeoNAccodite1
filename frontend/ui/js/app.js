@@ -7214,3 +7214,152 @@ window.accdPersistAiMessage = accdPersistAiMessage;
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootPwaUi);
   else bootPwaUi();
 })();
+
+// ACCD-HOME-GREETING-AND-ORG-SIGNUP-CRED
+(function () {
+  function syncHomeDashboardAndGreeting() {
+    var u = window.currentUser || (typeof currentUser !== "undefined" ? currentUser : null) || {};
+    var orgs = Array.isArray(u.orgs) ? u.orgs : [];
+    var isOrgUser = !!(window.hasOrg || (typeof hasOrg !== "undefined" && hasOrg) || orgs.length > 0 || String(u.account_type || "").toLowerCase() === "org");
+    var tile = document.getElementById("homebtnOrgDashboard");
+    if (tile) tile.style.display = isOrgUser ? "flex" : "none";
+    var host = document.getElementById("accdBottomGreeting");
+    if (host) {
+      var name = escapeHtml(u.full_name || u.phone || "Builder");
+      var h = new Date().getHours();
+      var sal = h < 12 ? "Good morning" : (h < 17 ? "Good afternoon" : "Good evening");
+      var scopeNote = isOrgUser ? "Organization workspace active. Open Dashboard to copy worker credentials or jump into a room." : "Personal workspace ready. Open a room, DBase, or Codespace to start building.";
+      host.innerHTML = "<i class=\"fa-solid fa-sparkles\" style=\"color:#fde047;font-size:1.15rem;flex:0 0 auto;\"></i><div><div>" + sal + ", <span class=\"greet-name\">" + name + "</span>.</div><div style=\"font-size:0.8rem;color:#cbd5e1;font-weight:500;margin-top:2px;\">" + scopeNote + "</div></div>";
+    }
+  }
+  var _origSignupOrg = window.signupOrgCreate;
+  if (typeof _origSignupOrg === "function" && !_origSignupOrg._credShow) {
+    window.signupOrgCreate = async function () {
+      var phone = document.getElementById("orgPhone").value.trim();
+      var password = document.getElementById("orgPassword").value;
+      var org_name = document.getElementById("orgName").value.trim();
+      var org_email = (document.getElementById("orgEmail") || {}).value || "";
+      var country = (document.getElementById("orgCountry") || {}).value || "Nigeria";
+      var org_type = (document.getElementById("orgType") || {}).value || "software";
+      var goals = (document.getElementById("orgGoals") || {}).value || "";
+      var ai_temperament = (document.getElementById("orgTemperament") || {}).value || "sanguine";
+      if (!phone || !password || !org_name) { alert("Phone, password, and organization name are required."); return; }
+      try {
+        var data = await api("/auth/org/create", "POST", { phone: phone, password: password, org_name: org_name, org_email: org_email || null, country: country, org_type: org_type, goals: goals, ai_temperament: ai_temperament });
+        var cred = data.worker_credential || (data.organization && data.organization.worker_credential) || "";
+        if (cred) {
+          try { await navigator.clipboard.writeText(cred); } catch (e) {}
+          alert("Organization created! Your worker credential (copied to clipboard):\n\n" + cred + "\n\nYou can also copy or rotate it anytime in Dashboard -> Credential.");
+        }
+        handleAuthSuccess(data);
+      } catch (e) {
+        alert("Org creation failed: " + e.message);
+      }
+    };
+    window.signupOrgCreate._credShow = true;
+    try { signupOrgCreate = window.signupOrgCreate; } catch (e) {}
+  }
+  setInterval(syncHomeDashboardAndGreeting, 1000);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", syncHomeDashboardAndGreeting);
+  else syncHomeDashboardAndGreeting();
+})();
+
+// ACCD-AI-BUBBLE-STREAM-AND-PERSIST-FIX
+(function () {
+  window.accdStreamAiReply = async function (promptText, opts) {
+    opts = opts || {};
+    var chatBox = document.getElementById("chatBox");
+    if (!chatBox) return "";
+    var div = document.createElement("div");
+    div.className = "message ai";
+    div.dataset.role = "ai";
+    div.style.display = "block";
+    div.style.visibility = "visible";
+    div.style.opacity = "1";
+    var head = document.createElement("div");
+    head.className = "msg-head";
+    head.innerHTML = "<span class=\"msg-avatar ai-avatar\" style=\"width:28px;height:28px;\"><i class=\"fa-solid fa-brain\"></i></span><span class=\"msg-author ai-author\">Accodite</span>";
+    var tray = document.createElement("div");
+    tray.className = "status-tray";
+    tray.innerHTML = "<div class=\"status-pill pending\"><span class=\"status-icon\">🧠</span><span class=\"status-text\">thinking...</span></div>";
+    var body = document.createElement("div");
+    body.className = "frame-prose ai-body";
+    div.appendChild(head);
+    div.appendChild(tray);
+    div.appendChild(body);
+    chatBox.appendChild(div);
+    chatBox.scrollTop = chatBox.scrollHeight;
+
+    var room = opts.room_id || opts.workspace_id || window.currentRoomId || (typeof currentRoomId !== "undefined" ? currentRoomId : null);
+    var slide = opts.slideTarget || (typeof _replyTo !== "undefined" ? _replyTo : null);
+    var acc = "";
+    var saved = false;
+
+    async function finalizeAndPersist(rawText) {
+      if (saved) return;
+      saved = true;
+      var finalTxt = String(rawText || acc || "").trim();
+      if (!finalTxt) finalTxt = "[Accodite] Request received. No tokens were emitted for this turn.";
+      tray.innerHTML = "";
+      tray.style.display = "none";
+      if (typeof window.accdRenderStreamBody === "function") window.accdRenderStreamBody(body, finalTxt);
+      else body.textContent = finalTxt;
+      chatBox.scrollTop = chatBox.scrollHeight;
+      if (room && finalTxt.indexOf("[stream error]") !== 0) {
+        try {
+          var res = await api("/rooms/" + encodeURIComponent(room) + "/messages/ai", "POST", {
+            content: finalTxt.slice(0, 50000),
+            text: finalTxt.slice(0, 50000),
+            ref_message_id: (slide && slide.id) ? slide.id : null
+          });
+          if (res && (res.id || res.ai_msg_id)) {
+            div.dataset.messageId = res.id || res.ai_msg_id;
+            if (typeof _renderedIds !== "undefined") _renderedIds.add(res.id || res.ai_msg_id);
+          }
+        } catch (err) {
+          console.warn("[ACCD] persist AI bubble failed:", err);
+        }
+      }
+    }
+
+    if (typeof streamGenerate !== "function") {
+      await finalizeAndPersist("");
+      return acc;
+    }
+
+    try {
+      await streamGenerate(
+        promptText,
+        function (tok, latestText, ev) {
+          if (latestText != null && String(latestText).length >= acc.length) acc = String(latestText);
+          else if (typeof tok === "string") acc += tok;
+          else if (tok && typeof tok === "object") acc = String(tok.stream_text || (acc + (tok.text || "")));
+          tray.style.display = "none";
+          body.textContent = acc;
+          chatBox.scrollTop = chatBox.scrollHeight;
+        },
+        async function (fullText) {
+          await finalizeAndPersist(fullText || acc);
+        },
+        async function (errMsg) {
+          await finalizeAndPersist("[stream error] " + String(errMsg || "failed"));
+        },
+        {
+          onStatus: function (ev) {
+            if (!ev) return;
+            tray.style.display = "flex";
+            tray.innerHTML = "<div class=\"status-pill pending\"><span class=\"status-text\">" + escapeHtml(String(ev.stage || ev.event || "working")) + "</span></div>";
+          },
+          org_id: typeof activeOrgId !== "undefined" ? activeOrgId : null,
+          workspace_id: room,
+          room_id: room,
+          ref_message_id: (slide && slide.id) ? slide.id : null
+        }
+      );
+      if (!saved) await finalizeAndPersist(acc);
+    } catch (e) {
+      await finalizeAndPersist("[stream error] " + String((e && e.message) || e));
+    }
+    return acc;
+  };
+})();

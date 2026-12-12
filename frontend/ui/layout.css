@@ -1684,3 +1684,24 @@ body.workspace-active #chatBox, body.ws-room-active #chatBox {
   padding-bottom: calc(160px + env(safe-area-inset-bottom, 0px)) !important;
   scroll-padding-bottom: 160px !important;
 }
+
+/* Auth screens scroll with the page on phone browsers, so the org form's button is reachable */
+html:has(#authScreen.active),
+body:has(#authScreen.active) {
+    height: auto !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+}
+body:has(#authScreen.active) .app {
+    height: auto !important;
+    min-height: 100vh !important;
+    max-height: none !important;
+    overflow: visible !important;
+}
+#authScreen.active {
+    height: auto !important;
+    min-height: 100dvh !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding-bottom: 6rem !important;
+}

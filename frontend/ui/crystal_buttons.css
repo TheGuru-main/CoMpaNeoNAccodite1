@@ -680,3 +680,115 @@ body.home-active #mainScreen > .top-header .icon-btn { background: rgba(15, 23, 
 .acd-mini-pill:hover { border-color: #38bdf8; background: rgba(14,116,144,0.45); }
 .acd-pill-drawer { margin: 0 12px 10px; padding: 10px 12px; border-radius: 10px; background: rgba(2,6,23,0.78); border: 1px solid rgba(56,189,248,0.32); font-size: 0.82rem; line-height: 1.45; color: #e2e8f0; }
 .acd-home-copilot-bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 680px; margin: 10px auto 16px; }
+
+/* ACCD-DEEPSEEK-MOBILE-BUBBLE-SECTIONS */
+#chatBox {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  padding: 10px 10px 18px !important;
+}
+#chatBox .message {
+  display: block !important;
+  width: auto !important;
+  max-width: min(94%, 640px) !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(125, 211, 252, 0.22) !important;
+  background: rgba(15, 23, 42, 0.90) !important;
+  box-shadow: 0 4px 16px rgba(2, 6, 23, 0.32) !important;
+}
+#chatBox .message.user {
+  align-self: flex-end !important;
+  max-width: min(86%, 540px) !important;
+  border-color: rgba(56, 189, 248, 0.38) !important;
+  background: linear-gradient(145deg, rgba(14, 116, 144, 0.36), rgba(15, 23, 42, 0.92)) !important;
+}
+#chatBox .message.ai, #chatBox .message.other {
+  align-self: flex-start !important;
+}
+#chatBox .message .msg-head {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 5px 10px !important;
+  min-height: 28px !important;
+  background: rgba(2, 6, 23, 0.48) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14) !important;
+  border-radius: 14px 14px 0 0 !important;
+  font-size: 11px !important;
+}
+#chatBox .message .msg-avatar {
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  font-size: 10px !important;
+}
+#chatBox .message .ai-body,
+#chatBox .message .msg-body,
+#chatBox .message .frame-prose {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 7px !important;
+  padding: 9px 11px !important;
+  font-size: 13.5px !important;
+  line-height: 1.52 !important;
+  color: #f1f5f9 !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+.acd-sec-box {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.42);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.acd-sec-box.is-followup {
+  background: rgba(14, 116, 144, 0.18);
+  border-color: rgba(56, 189, 248, 0.32);
+  color: #bae6fd;
+  font-size: 12.5px;
+}
+.acd-sec-title {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #7dd3fc;
+  margin-bottom: 4px;
+}
+#chatBox .message pre {
+  margin: 4px 0 !important;
+  padding: 8px 10px !important;
+  border-radius: 9px !important;
+  font-size: 12px !important;
+  line-height: 1.45 !important;
+  overflow-x: auto !important;
+}
+.acd-pill-strip {
+  padding: 5px 10px 7px !important;
+  gap: 5px !important;
+  border-radius: 0 0 14px 14px !important;
+}
+.acd-mini-pill {
+  height: 24px !important;
+  padding: 0 8px !important;
+  font-size: 10.5px !important;
+}
+
+/* ACCD-HIDE-GREETING-IN-ROOM */
+body.workspace-active #accdBottomGreeting,
+body.workspace-active .accd-bottom-greeting,
+body.workspace-active #acdHomeCopilotBar,
+body.workspace-active #acdHomeCopilotDrawer,
+.top-header #accdBottomGreeting,
+.top-header .accd-bottom-greeting {
+  display: none !important;
+}

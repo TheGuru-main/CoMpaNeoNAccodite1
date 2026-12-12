@@ -7224,7 +7224,10 @@ window.accdPersistAiMessage = accdPersistAiMessage;
     var tile = document.getElementById("homebtnOrgDashboard");
     if (tile) tile.style.display = isOrgUser ? "flex" : "none";
     var host = document.getElementById("accdBottomGreeting");
-    if (host) {
+    var inWs = document.body.classList.contains("workspace-active");
+    if (host && inWs) { host.style.setProperty("display", "none", "important"); }
+    if (host && !inWs) {
+      host.style.removeProperty("display");
       var name = escapeHtml(u.full_name || u.phone || "Builder");
       var h = new Date().getHours();
       var sal = h < 12 ? "Good morning" : (h < 17 ? "Good afternoon" : "Good evening");
@@ -7567,4 +7570,55 @@ window.accdPersistAiMessage = accdPersistAiMessage;
     });
   }
   setInterval(function () { decorateAiBubbles(); mountHomeCopilotBar(); }, 900);
+})();
+
+// ACCD-SECTIONED-BUBBLE-PARTITIONS
+(function () {
+  function partitionBubbleText(bodyEl, rawText) {
+    if (!bodyEl || bodyEl.dataset.partitioned === "1") return;
+    var txt = String(rawText || bodyEl.textContent || "").trim();
+    if (!txt) return;
+    bodyEl.dataset.partitioned = "1";
+    var blocks = txt.split(/\n(?=##+\s|(?:Plan|Diagnosis|Audit|Handover|Summary|Steps|Follow-up|Next):)/i);
+    if (blocks.length <= 1 && txt.indexOf("```") === -1) return;
+    bodyEl.innerHTML = "";
+    blocks.forEach(function (blk) {
+      var part = String(blk || "").trim();
+      if (!part) return;
+      var box = document.createElement("div");
+      var isFu = /^follow-up:/i.test(part);
+      box.className = "acd-sec-box" + (isFu ? " is-followup" : "");
+      var lines = part.split("\n");
+      var first = lines[0].trim();
+      var titleMatch = first.match(/^(?:##+\s*(.+)|([A-Za-z][A-Za-z0-9 _-]{1,28}):\s*(.*))$/);
+      if (titleMatch && (lines.length > 1 || isFu)) {
+        var hdr = document.createElement("div");
+        hdr.className = "acd-sec-title";
+        hdr.textContent = (titleMatch[1] || titleMatch[2] || "").trim();
+        box.appendChild(hdr);
+        var rest = titleMatch[3] ? [titleMatch[3]].concat(lines.slice(1)).join("\n") : lines.slice(1).join("\n");
+        var cnt = document.createElement("div");
+        cnt.style.whiteSpace = "pre-wrap";
+        cnt.textContent = rest.trim();
+        box.appendChild(cnt);
+      } else {
+        box.style.whiteSpace = "pre-wrap";
+        box.textContent = part;
+      }
+      bodyEl.appendChild(box);
+    });
+  }
+  window.accdRenderStreamBody = function (bodyEl, finalTxt) {
+    if (!bodyEl) return;
+    delete bodyEl.dataset.partitioned;
+    bodyEl.textContent = String(finalTxt || "");
+    partitionBubbleText(bodyEl, finalTxt);
+  };
+  setInterval(function () {
+    document.querySelectorAll("#chatBox .message.ai .ai-body, #chatBox .message.ai .frame-prose").forEach(function (el) {
+      if (!el.dataset.partitioned && el.textContent && el.textContent.trim().length > 40) {
+        partitionBubbleText(el, el.textContent);
+      }
+    });
+  }, 800);
 })();

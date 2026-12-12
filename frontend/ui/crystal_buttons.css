@@ -516,3 +516,38 @@ body:not(.logged-in) .acd-landing-footer { margin-top: auto !important; padding:
   background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(56, 189, 248, 0.55);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 14px 36px rgba(0,0,0,0.5);
 }
+
+/* ACCD-UNLOCK-AUTH-ORG-SCROLL */
+html:has(#authScreen.active), body:has(#authScreen.active), body:not(.logged-in), body:not(.logged-in) .app {
+  height: auto !important;
+  min-height: 100dvh !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+#authScreen.active, .auth-view.active {
+  height: auto !important;
+  min-height: 100dvh !important;
+  max-height: none !important;
+  overflow-y: visible !important;
+  padding-bottom: 64px !important;
+}
+#orgScreen.active {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 80 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+  background: #0b1120 !important;
+}
+#orgScreen.active .org-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  padding-bottom: 84px !important;
+}

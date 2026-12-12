@@ -7200,3 +7200,51 @@ window.accdPersistAiMessage = accdPersistAiMessage;
     }, 3500);
   });
 })();
+
+// ACCD-ORG-DASHBOARD-SAFE-ROUTE
+(function () {
+  function syncOrgButton() {
+    var btn = document.getElementById("btnOrg");
+    if (!btn) return;
+    var u = window.currentUser || (typeof currentUser !== "undefined" ? currentUser : null) || {};
+    var orgs = Array.isArray(u.orgs) ? u.orgs : [];
+    var show = !!(window.hasOrg || (typeof hasOrg !== "undefined" && hasOrg) || orgs.length > 0 || String(u.account_type || "").toLowerCase() === "org" || String(u.role || "").toLowerCase() in {ceo:1,c_suite:1,hr:1,dept_head:1,manager:1,admin:1});
+    btn.style.display = show ? "inline-grid" : "none";
+  }
+  window.openOrgScreen = async function () {
+    document.querySelectorAll(".screen").forEach(function (s) { s.classList.remove("active"); });
+    var orgEl = document.getElementById("orgScreen");
+    if (orgEl) {
+      orgEl.classList.add("active");
+      orgEl.style.display = "flex";
+    }
+    var titleEl = document.getElementById("orgScreenTitle");
+    if (titleEl) titleEl.textContent = "Organization Dashboard";
+    try { if (typeof loadMe === "function") await loadMe(); } catch (e) { console.warn("[org] loadMe", e); }
+    var tab = (typeof orgActiveTab !== "undefined" && orgActiveTab) ? orgActiveTab : "members";
+    if (typeof renderOrgTab === "function") {
+      try { await renderOrgTab(tab); } catch (e2) { console.warn("[org] renderOrgTab", e2); }
+    }
+  };
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest && ev.target.closest("#btnOrg");
+    if (btn) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      window.openOrgScreen();
+      return;
+    }
+    var back = ev.target && ev.target.closest && ev.target.closest("#btnBackFromOrg");
+    if (back) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var orgEl = document.getElementById("orgScreen");
+      if (orgEl) { orgEl.classList.remove("active"); orgEl.style.display = "none"; }
+      var ms = document.getElementById("mainScreen");
+      if (ms) { ms.classList.add("active"); ms.style.display = "flex"; }
+      document.body.classList.add("logged-in");
+    }
+  }, true);
+  setInterval(syncOrgButton, 1000);
+  document.addEventListener("DOMContentLoaded", syncOrgButton);
+})();

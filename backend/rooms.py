@@ -467,11 +467,12 @@ async def list_messages(
         # THREAD-AI: attach author name + preview for any threaded reply
         out = []
         for m in reversed(rows):
-            author = db.query(User).filter(User.id == m.user_id).first()
+            author = db.query(User).filter(User.id == m.user_id).first() if getattr(m, "user_id", None) else None
+            is_ai_row = (getattr(m, "role", None) or "") in ("ai", "assistant") or getattr(m, "user_id", None) is None
             item = {
                 "id": str(m.id),
-                "user_id": str(m.user_id),
-                "full_name": author.full_name if author else None,
+                "user_id": str(m.user_id) if getattr(m, "user_id", None) else None,
+                "full_name": "Accodite" if is_ai_row else (author.full_name if author else None),
                 "avatar_url": getattr(author, "avatar_url", None) if author else None,
                 "role": ("ai" if (getattr(m, "role", None) or "") in ("ai", "assistant") else (m.role or "user")),
                 "content": m.content,

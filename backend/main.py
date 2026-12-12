@@ -2382,23 +2382,7 @@ def _accd_general_prompt(
 #   stream_text   -> cumulative response
 # ============================================================================
 
-@app.post("/rooms/{room_id}/messages/ai")
-async def persist_room_ai_message(room_id: str, body: dict, user: User = Depends(get_current_user)):
-    """Client fallback: persist a completed stream AI bubble into the room + B2."""
-    from agent.stream_persist import persist_stream_ai_reply
-    text = (body.get("content") or body.get("text") or "").strip()
-    if not text:
-        raise HTTPException(400, "content required")
-    out = persist_stream_ai_reply(
-        user=user,
-        text=text,
-        workspace_id=room_id,
-        room_id=room_id,
-        org_id=body.get("org_id"),
-        ref_message_id=body.get("ref_message_id") or body.get("replies_to"),
-        prompt=body.get("prompt") or "",
-    )
-    return out
+# Canonical POST /rooms/{room_id}/messages/ai lives in backend/rooms.py
 
 
 try:

@@ -1267,7 +1267,7 @@ def _resolve_docs_owner(request, parent_type, parent_id, kind, org_id=""):
             user=user,
             surface=_docs_surface(kind),
             room_id=parent_id if parent_type == "room" else None,
-            org_id=org_id or None,
+            org_id=(org_id or (parent_id if parent_type == "org" else "")) or None,
             require=True,
         )
         # Normalize: owner_id / phone_uid must be phone digits, never user UUID

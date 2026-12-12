@@ -116,17 +116,16 @@
 
   function resolveParent() {
     var roomId = window.currentRoomId || null;
-    var inRoom =
-      !!roomId &&
-      document.body.classList.contains("workspace-active") &&
-      !document.body.classList.contains("codespace-active");
-    if (inRoom) return { parentType: "room", parentId: String(roomId), parentRepo: "" };
+    var inRoom = !!roomId && document.body.classList.contains("workspace-active") && !document.body.classList.contains("codespace-active");
+    var u = window.currentUser || {};
+    var orgs = Array.isArray(u.orgs) ? u.orgs : [];
+    var orgId = (typeof activeOrgId !== "undefined" && activeOrgId) || (orgs[0] && (orgs[0].org_id || orgs[0].id)) || "";
+    if (inRoom) return { parentType: "room", parentId: String(roomId), parentRepo: "", orgId: orgId ? String(orgId) : "" };
+    if (orgId) return { parentType: "org", parentId: String(orgId), parentRepo: "", orgId: String(orgId) };
     var repo = "";
-    try {
-      if (window.acdTermApi && window.acdTermApi.getRepo) repo = window.acdTermApi.getRepo() || "";
-    } catch (e) {}
-    if (repo) return { parentType: "repo", parentId: repo, parentRepo: repo };
-    return { parentType: "repo", parentId: "HomeDocs", parentRepo: "HomeDocs" };
+    try { if (window.acdTermApi && window.acdTermApi.getRepo) repo = window.acdTermApi.getRepo() || ""; } catch (e) {}
+    if (repo) return { parentType: "repo", parentId: repo, parentRepo: repo, orgId: "" };
+    return { parentType: "repo", parentId: "HomeDocs", parentRepo: "HomeDocs", orgId: "" };
   }
 
   function ensureCss() {
@@ -336,7 +335,8 @@
               filename: f.name,
               payload_b64: b64,
               kind: state.kind === "dbase" ? "dbase" : "sheets",
-              parent_type: state.parentType === "room" ? "room" : "repo",
+              parent_type: state.parentType === "room" ? "room" : (state.parentType === "org" ? "org" : "repo"),
+        org_id: state.orgId || null,
               parent_id: state.parentId,
               parent_repo: state.parentRepo || state.parentId,
             });
@@ -498,6 +498,7 @@
     state.parentType = par.parentType;
     state.parentId = par.parentId;
     state.parentRepo = par.parentRepo || par.parentId;
+    state.orgId = par.orgId || "";
     if (kind === "sheets" || kind === "collabsheet") {
       state.nRows = 64;
       state.nCols = 1331;

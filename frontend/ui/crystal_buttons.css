@@ -551,3 +551,24 @@ html:has(#authScreen.active), body:has(#authScreen.active), body:not(.logged-in)
   -webkit-overflow-scrolling: touch !important;
   padding-bottom: 84px !important;
 }
+
+/* ACCD-UNIFIED-UI-FIX-V3 */
+body:not(.logged-in), body:not(.logged-in) .app, body:not(.logged-in) #authScreen, body:not(.logged-in) #authScreen.active {
+  display: block !important; position: relative !important; width: 100% !important; height: auto !important;
+  min-height: 100dvh !important; max-height: none !important; overflow-y: auto !important; overflow-x: hidden !important;
+}
+body:not(.logged-in) .auth-container {
+  display: flex !important; flex-direction: column !important; min-height: 100dvh !important;
+  width: 100% !important; max-width: 100% !important; border-radius: 0 !important; border: none !important;
+}
+body:not(.logged-in) #authLanding.active { display: flex !important; flex-direction: column !important; flex: 1 1 auto !important; max-width: 1120px !important; margin: 0 auto !important; width: 100% !important; }
+body:not(.logged-in) .acd-float-box { display: inline-flex !important; opacity: 0.9 !important; z-index: 4 !important; }
+body:not(.logged-in) .acd-landing-footer { margin-top: auto !important; padding: 24px 12px 28px !important; border-top: 1px solid rgba(125,211,252,0.28) !important; text-align: center !important; color: #e2e8f0 !important; font-weight: 700 !important; width: 100% !important; }
+body.home-active #mainScreen > .top-header {
+  background: transparent !important; border-bottom: none !important; box-shadow: none !important; backdrop-filter: none !important;
+  position: sticky !important; top: 0 !important; z-index: 70 !important; padding: 10px 12px !important;
+}
+body.home-active #mainScreen > .top-header .icon-btn { background: rgba(15, 23, 42, 0.78) !important; border: 1px solid rgba(125, 211, 252, 0.35) !important; }
+.ws-input-row { display: flex !important; align-items: center !important; gap: 8px !important; padding: 4px 2px !important; }
+.ws-input-row #promptInput { flex: 1 1 auto !important; height: 42px !important; min-height: 42px !important; border-radius: 12px !important; padding: 0 14px !important; font-size: 14px !important; }
+.ws-input-row #btnMic, .ws-input-row #btnSend { width: 42px !important; height: 42px !important; min-width: 42px !important; border-radius: 12px !important; flex: 0 0 42px !important; }

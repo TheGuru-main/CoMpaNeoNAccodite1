@@ -7248,3 +7248,74 @@ window.accdPersistAiMessage = accdPersistAiMessage;
   setInterval(syncOrgButton, 1000);
   document.addEventListener("DOMContentLoaded", syncOrgButton);
 })();
+
+// ACCD-CANONICAL-SEND-AND-TRAIN-HOME
+(function () {
+  window.sendMessage = async function (text, isFirst) {
+    var msg = String(text || "").trim();
+    var refSnap = (typeof _replyTo !== "undefined" && _replyTo) ? Object.assign({}, _replyTo) : null;
+    if (!msg && !refSnap) return;
+    if (!currentRoomId) {
+      var room = await api("/rooms", "POST", { workspace_type: "personal_brainstorm", project_name: msg.slice(0, 60) || "Quick chat" });
+      currentRoomId = room.room_id || room.id;
+      window.currentRoomId = currentRoomId;
+      if (typeof loadRooms === "function") await loadRooms();
+    }
+    var optId = "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+    if (!isFirst && typeof renderMessageItem === "function") {
+      renderMessageItem({
+        id: optId,
+        role: "user",
+        content: msg,
+        user_id: currentUser && currentUser.id,
+        full_name: (currentUser && currentUser.full_name) || "You",
+        avatar_url: (currentUser && currentUser.avatar_url) || null,
+        replies_to: refSnap ? refSnap.id : null,
+        replies_to_author: refSnap ? refSnap.author : null,
+        replies_to_preview: refSnap ? refSnap.preview : null
+      }, { mine: true });
+    }
+    if (typeof setReplyTo === "function") setReplyTo(null);
+    var wantStream = (typeof streamGenerate === "function") && (typeof window.accdShouldInvokeAi === "function" ? window.accdShouldInvokeAi(msg) : /@(ai|accodite)\b/i.test(msg));
+    var body = { content: msg, client_streams_ai: !!wantStream };
+    if (refSnap && refSnap.id) body.ref_message_id = refSnap.id;
+    try {
+      var data = await api("/rooms/" + encodeURIComponent(currentRoomId) + "/messages", "POST", body);
+      if (data && data.id) {
+        if (typeof _renderedIds !== "undefined") _renderedIds.add(data.id);
+        var el = document.querySelector(".message[data-message-id=\"" + optId + "\"]");
+        if (el) el.dataset.messageId = data.id;
+      }
+      if (data && data.ai_msg_id && typeof _renderedIds !== "undefined") _renderedIds.add(data.ai_msg_id);
+      if (!wantStream && data && Array.isArray(data.frames) && data.frames.length && typeof appendFrameMessage === "function") {
+        appendFrameMessage("ai", data.frames, []);
+      } else if (!wantStream && data && data.ai_invoked && data.content && data.content !== msg && typeof appendMessage === "function") {
+        appendMessage("ai", data.content);
+      }
+      if (wantStream && typeof window.accdStreamAiReply === "function" && !window.__accdAiStreamBusy) {
+        window.__accdAiStreamBusy = true;
+        try { await window.accdStreamAiReply(msg, { slideTarget: refSnap, room_id: currentRoomId }); } finally { window.__accdAiStreamBusy = false; }
+      }
+      return data;
+    } catch (e) {
+      if (typeof appendMessage === "function") appendMessage("ai", "Send failed: " + (e.message || e));
+      throw e;
+    }
+  };
+  sendMessage = window.sendMessage;
+
+  function routeTrainExitToHome() {
+    var tm = document.getElementById("trainingModal");
+    if (tm) tm.style.setProperty("display", "none", "important");
+    if (typeof window.acdGoHomeStrict === "function") window.acdGoHomeStrict();
+    else if (typeof showHomeState === "function") showHomeState();
+  }
+  document.addEventListener("click", function (ev) {
+    var closeTr = ev.target && ev.target.closest && ev.target.closest("#btnCloseTraining");
+    if (closeTr) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      routeTrainExitToHome();
+    }
+  }, true);
+})();

@@ -487,34 +487,124 @@ function appendFrameMessage(role, frames, followUps = []) {
     chatBox.scrollTop = chatBox.scrollHeight;
 }
 
-function appendMessage(role, text, followUps = []) {
-    const chatBox = document.getElementById('chatBox');
-    if (!chatBox) return;
-    
-    const div = document.createElement('div');
-    div.className = `message ${role}`;
-    
-    // Render sanitized plain-text message strings cleanly
-    div.textContent = text;
-    
-    // Inject dynamic, interactive follow-up reply cards if supplied by backend endpoints
-    if (followUps && followUps.length > 0) {
-        followUps.forEach(followUpText => {
-            const card = document.createElement('div');
-            card.className = 'reply-card';
-            card.innerHTML = `<span class="reply-tag">💡 Suggested Extension</span><p>${followUpText}</p>`;
-            card.addEventListener('click', (e) => {
+function appendMessage(role, text, followUps, attachment) {
+    /* ACCD-AUTH-APPEND — single path: full-width stack, letter tint, rich stage */
+    const chatBox = document.getElementById("chatBox");
+    if (!chatBox) return null;
+
+    role = (role === "ai" || role === "assistant") ? "ai"
+         : (role === "other" || role === "peer") ? "other"
+         : "user";
+    text = (text == null) ? "" : String(text);
+
+    const div = document.createElement("div");
+    div.className = "message msg-full " + role;
+    div.dataset.role = role;
+
+    // First-letter index color for human bubbles only (not AI)
+    if (role !== "ai") {
+        const letter = (text.trim().charAt(0) || "?").toUpperCase();
+        const idx = (letter >= "A" && letter <= "Z") ? (letter.charCodeAt(0) - 65) : 26;
+        div.style.setProperty("--msg-letter-i", String(idx));
+        div.dataset.letter = letter;
+        div.classList.add("msg-letter-" + (idx % 12));
+    }
+
+    const body = document.createElement("div");
+    body.className = "msg-body";
+
+    // Soft wrap; mark long bodies (50+ visual lines) for collapse, not mid-stream hard cut
+    const lines = text.split(/\n/);
+    const long = lines.length >= 50 || text.length >= 4000;
+    if (long) {
+        div.classList.add("msg-long");
+        const prev = document.createElement("div");
+        prev.className = "msg-collapse-preview";
+        prev.textContent = lines.slice(0, 3).join(" ").slice(0, 160) + "…";
+        const tog = document.createElement("button");
+        tog.type = "button";
+        tog.className = "msg-collapse-toggle";
+        tog.textContent = "Show full";
+        tog.addEventListener("click", function () {
+            const open = div.classList.toggle("msg-expanded");
+            tog.textContent = open ? "Collapse" : "Show full";
+        });
+        div.appendChild(tog);
+        div.appendChild(prev);
+    }
+
+    // Escape text into structured HTML (no raw HTML injection)
+    function esc(s) {
+        return String(s)
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    // Artifact stage: attachment or data-URL / zip / image hints in text
+    const stage = document.createElement("div");
+    stage.className = "msg-stage";
+    let hasStage = false;
+    if (attachment && typeof attachment === "object") {
+        const url = attachment.url || attachment.download_url || attachment.href || "";
+        const mime = (attachment.mime || attachment.type || "").toLowerCase();
+        const name = attachment.name || attachment.filename || "file";
+        if (url && (mime.indexOf("image/") === 0 || /\.(png|jpe?g|gif|webp)$/i.test(name))) {
+            const img = document.createElement("img");
+            img.className = "msg-stage-img";
+            img.alt = name;
+            img.src = url;
+            stage.appendChild(img);
+            hasStage = true;
+        } else if (url) {
+            const a = document.createElement("a");
+            a.className = "msg-stage-dl";
+            a.href = url;
+            a.target = "_blank";
+            a.rel = "noopener";
+            a.textContent = "Download " + name;
+            stage.appendChild(a);
+            hasStage = true;
+        }
+        if (attachment.html_table) {
+            const iframe = document.createElement("iframe");
+            iframe.className = "msg-stage-frame";
+            iframe.setAttribute("sandbox", "allow-same-origin");
+            iframe.srcdoc = String(attachment.html_table);
+            stage.appendChild(iframe);
+            hasStage = true;
+        }
+    }
+
+    // Prefer pre-wrap text block for streaming answers
+    const pre = document.createElement("div");
+    pre.className = "msg-text";
+    pre.innerHTML = esc(text).replace(/\n/g, "<br>");
+    body.appendChild(pre);
+    if (hasStage) body.appendChild(stage);
+
+    if (followUps && followUps.length) {
+        followUps.forEach(function (followUpText) {
+            const card = document.createElement("div");
+            card.className = "reply-card";
+            card.innerHTML = "<span class=\"reply-tag\">Suggested</span><p></p>";
+            card.querySelector("p").textContent = followUpText;
+            card.addEventListener("click", function (e) {
                 e.stopPropagation();
-                document.getElementById('promptInput').value = followUpText;
-                document.getElementById('btnSend').click();
+                const inp = document.getElementById("promptInput");
+                const btn = document.getElementById("btnSend");
+                if (inp) inp.value = followUpText;
+                if (btn) btn.click();
             });
-            div.appendChild(card);
+            body.appendChild(card);
         });
     }
-    
+
+    div.appendChild(body);
     chatBox.appendChild(div);
     chatBox.scrollTop = chatBox.scrollHeight;
+    return div;
 }
+
 
 
 // ========== Research Engine Aggregators ==========
@@ -1672,11 +1762,9 @@ async function listRoomMembers() {
 })();
 
 // Hook into openRoom to update visibility
-const _origOpenRoom = openRoom;
-openRoom = async function(id) {
-    await _origOpenRoom(id);
-    updateInputVisibility();
-};
+
+/* ACCD-AUTH: removed rebind of openRoom */
+
 
 // Hide input when logging out
 const _origLogout = logout;
@@ -1810,12 +1898,9 @@ function recallRoom() {
 }
 
 // wrap openRoom to remember
-const _origOpenRoomPersist = openRoom;
-openRoom = async function(id) {
-    await _origOpenRoomPersist(id);
-    rememberRoom(id);
-    updateInputVisibility();
-};
+
+/* ACCD-AUTH: removed rebind of openRoom */
+
 
 // wrap loadRooms to restore last room after list arrives
 const _origLoadRooms = loadRooms;
@@ -2555,11 +2640,9 @@ function openRoomSocket(roomId) {
 }
 
 // hook into openRoom to (re)connect the socket
-const _origOpenRoomWS = openRoom;
-openRoom = async function(id) {
-    await _origOpenRoomWS(id);
-    openRoomSocket(id);
-};
+
+/* ACCD-AUTH: removed rebind of openRoom */
+
 
 // close socket on logout / home
 const _origShowHomeStateWS = showHomeState;
@@ -2899,14 +2982,9 @@ async function stopVoiceRecording(send = true) {
 })();
 
 // Extend appendMessage so historical messages with attachments render too
-const _origAppendMessageForAttach = appendMessage;
-appendMessage = function(role, text, followUps = [], attachment = null) {
-    if (attachment) {
-        appendAttachmentBubble(role, { content: text, attachment });
-        return;
-    }
-    return _origAppendMessageForAttach(role, text, followUps);
-};
+
+/* ACCD-AUTH: removed rebind of appendMessage */
+
 
 
 // ============================================================================
@@ -3116,34 +3194,9 @@ function renderMessageItem(m, { mine = false } = {}) {
 }
 
 // Hook openRoom to use the new renderer
-const _origOpenRoomThread = openRoom;
-openRoom = async function(id) {
-    // do the fetch + clear ourselves so we can use the new renderer
-    currentRoomId = id;
-    renderRoomBar();
-    updateActiveTitle();
-    updateInviteButtonVisibility();
-    const chatBox = document.getElementById('chatBox');
-    chatBox.innerHTML = '';
-    try {
-        const msgs = await api(`/rooms/${id}/messages`);
-        if (!msgs.length) {
-            appendMessage('ai', 'Workspace ready. Say something to begin.');
-        } else {
-            const meId = currentUser && currentUser.id;
-            let aiN = 0;
-            msgs.forEach(m => {
-              if (m && (m.role === 'ai' || m.role === 'assistant')) aiN++;
-              renderMessageItem(m, { mine: meId && m.user_id === meId });
-            });
-            console.log('[ACCD] room messages', msgs.length, 'ai', aiN);
-        }
-    } catch (e) {
-        appendMessage('ai', `Could not load room: ${e.message}`);
-    }
-    openRoomSocket(id);
-    updateInputVisibility();
-};
+
+/* ACCD-AUTH: removed rebind of openRoom */
+
 
 // Hook WS handler to use the new renderer for cross-member messages
 const _origOpenRoomSocketThread = openRoomSocket;
@@ -3393,11 +3446,9 @@ openNewRoomModal = function() {
 };
 
 // 3) Opening a room closes the sidebar
-const _origOpenRoomSidebar = openRoom;
-openRoom = async function(id) {
-    try { closeSidebar(); } catch (_) {}
-    return _origOpenRoomSidebar(id);
-};
+
+/* ACCD-AUTH: removed rebind of openRoom */
+
 
 // 4) Escape also closes it
 document.addEventListener('keydown', (e) => {
@@ -3497,10 +3548,9 @@ renderMessageItem = function(m, opts = {}) {
 };
 
 // Wrap appendMessage/appendFrameMessage similarly so AI responses also get reply chips
-const _origAppendMessageReply = appendMessage;
-appendMessage = function(role, text, followUps = [], attachment = null) {
-    return _origAppendMessageReply(role, text, followUps, attachment);
-};
+
+/* ACCD-AUTH: removed rebind of appendMessage */
+
 
 // Update sendMessage to include ref_message_id + clear reply bar
 const _origSendMessageReply = sendMessage;
@@ -3574,12 +3624,9 @@ openRoomSocket = function(roomId) {
 };
 
 // reset dedup on room switch
-const _origOpenRoomReset = openRoom;
-openRoom = async function(id) {
-    _renderedIds.clear();
-    setReplyTo(null);
-    return _origOpenRoomReset(id);
-};
+
+/* ACCD-AUTH: removed rebind of openRoom */
+
 
 
 // ============================================================================
@@ -3856,12 +3903,9 @@ showScreen = function(id) {
 };
 
 // re-run whenever openRoom is called (toggles input)
-const _origOpenRoomLayout = openRoom;
-openRoom = async function(id) {
-    const r = await _origOpenRoomLayout(id);
-    setTimeout(forceLayout, 30);
-    return r;
-};
+
+/* ACCD-AUTH: removed rebind of openRoom */
+
 
 // expose for debugging
 window.forceLayout = forceLayout;

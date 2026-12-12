@@ -1,5 +1,5 @@
 /* ============================================================================
-   ACCD-CRYSTAL-BUTTONS — Luminous Glass & Specular Edge Styling
+   ACCD-CRYSTAL-BUTTONS  -  Luminous Glass & Specular Edge Styling
    ============================================================================ */
 
 :root {
@@ -572,3 +572,104 @@ body.home-active #mainScreen > .top-header .icon-btn { background: rgba(15, 23, 
 .ws-input-row { display: flex !important; align-items: center !important; gap: 8px !important; padding: 4px 2px !important; }
 .ws-input-row #promptInput { flex: 1 1 auto !important; height: 42px !important; min-height: 42px !important; border-radius: 12px !important; padding: 0 14px !important; font-size: 14px !important; }
 .ws-input-row #btnMic, .ws-input-row #btnSend { width: 42px !important; height: 42px !important; min-width: 42px !important; border-radius: 12px !important; flex: 0 0 42px !important; }
+
+/* ACCD-HERO-INLINE-AND-HOME-GREETING-V2 */
+.acd-hero-accent {
+  background: linear-gradient(90deg, #38bdf8 0%, #a5b4fc 50%, #2dd4bf 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 800;
+}
+.tile-org {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.52) 0%, rgba(15, 23, 42, 0.84) 100%) !important;
+  border: 1px solid rgba(56, 189, 248, 0.65) !important;
+}
+.tile-org i { color: #38bdf8; }
+#accdBottomGreeting, .accd-bottom-greeting {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  max-width: 560px !important;
+  margin: 14px auto 20px !important;
+  padding: 14px 18px !important;
+  border-radius: 16px !important;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(12, 74, 110, 0.55) 100%) !important;
+  border: 1px solid rgba(125, 211, 252, 0.45) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+  color: #f8fafc !important;
+  font-size: 0.94rem !important;
+  line-height: 1.45 !important;
+}
+#accdBottomGreeting .greet-name {
+  background: linear-gradient(90deg, #7dd3fc, #5eead4);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 800;
+}
+
+/* ACCD-IFRAME-CARD-BUBBLES-AND-HIGHLIGHT-POPOVER */
+#chatBox .message {
+  position: relative !important;
+  max-width: min(92%, 680px) !important;
+  padding: 0 !important;
+  border-radius: 16px !important;
+  overflow: hidden !important;
+  border: 1px solid rgba(125, 211, 252, 0.26) !important;
+  background: rgba(15, 23, 42, 0.88) !important;
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+#chatBox .message.user {
+  border-color: rgba(56, 189, 248, 0.42) !important;
+  background: linear-gradient(145deg, rgba(14, 116, 144, 0.42), rgba(15, 23, 42, 0.90)) !important;
+}
+#chatBox .message .msg-head {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 8px 12px !important;
+  background: rgba(2, 6, 23, 0.55) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16) !important;
+  font-size: 0.78rem !important;
+}
+#chatBox .message .ai-body,
+#chatBox .message .msg-body,
+#chatBox .message .frame-prose {
+  padding: 11px 14px !important;
+  font-size: 0.9rem !important;
+  line-height: 1.55 !important;
+  word-break: break-word !important;
+}
+#chatBox .message pre {
+  margin: 8px 0 !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(56, 189, 248, 0.25) !important;
+  background: #020617 !important;
+}
+.acd-sel-popover {
+  position: fixed;
+  z-index: 16000;
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 7px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(14px);
+}
+.acd-sel-popover button {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.acd-sel-popover button:hover { border-color: #38bdf8; background: #0e7490; }

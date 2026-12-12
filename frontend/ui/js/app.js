@@ -7363,3 +7363,89 @@ window.accdPersistAiMessage = accdPersistAiMessage;
     return acc;
   };
 })();
+
+// ACCD-BUBBLE-HIGHLIGHT-ACTIONS
+(function () {
+  var pop = null;
+  var activeText = "";
+  var activeMsgEl = null;
+  function ensurePopover() {
+    if (pop) return pop;
+    pop = document.createElement("div");
+    pop.id = "acdSelPopover";
+    pop.className = "acd-sel-popover";
+    pop.innerHTML =
+      "<button type=\"button\" data-act=\"analyze\">Analyze</button>" +
+      "<button type=\"button\" data-act=\"explore\">Explore</button>" +
+      "<button type=\"button\" data-act=\"expand\">Expand</button>" +
+      "<button type=\"button\" data-act=\"pstm\">Save to PSTM</button>" +
+      "<button type=\"button\" data-act=\"edit\">Edit</button>";
+    document.body.appendChild(pop);
+    pop.addEventListener("mousedown", function (e) { e.preventDefault(); });
+    pop.addEventListener("click", async function (e) {
+      var btn = e.target && e.target.closest && e.target.closest("button[data-act]");
+      if (!btn || !activeText) return;
+      var act = btn.getAttribute("data-act");
+      var snippet = activeText.slice(0, 1200);
+      var msgEl = activeMsgEl;
+      hidePopover();
+      try { window.getSelection().removeAllRanges(); } catch (_e) {}
+      if (act === "edit") {
+        var editBtn = msgEl && msgEl.querySelector("[data-action=\"edit\"], .msg-edit-btn, [title*=\"Edit\"]");
+        if (editBtn) { editBtn.click(); return; }
+        var inp = document.getElementById("promptInput");
+        if (inp) { inp.value = snippet; inp.focus(); }
+        return;
+      }
+      if (act === "pstm") {
+        try {
+          var name = "PSTM_" + Date.now().toString(36);
+          await api("/grid/ns/place", "POST", {
+            ns: "workflow",
+            object_name: name,
+            text: snippet,
+            description: "Saved from bubble highlight (private PSTM)",
+            workspace_id: ""
+          });
+          if (typeof appendMessage === "function") appendMessage("ai", "Saved selection to your private PSTM (" + name + ").");
+        } catch (err) {
+          if (typeof appendMessage === "function") appendMessage("ai", "Save to PSTM failed: " + (err.message || err));
+        }
+        return;
+      }
+      var prefix = act === "analyze" ? "@AI #analyze " : (act === "explore" ? "@AI explore in detail: " : "@AI expand step-by-step: ");
+      var q = prefix + "\"" + snippet + "\"";
+      if (typeof window.sendMessage === "function") await window.sendMessage(q, false);
+    });
+    return pop;
+  }
+  function hidePopover() {
+    if (pop) pop.style.display = "none";
+    activeText = "";
+    activeMsgEl = null;
+  }
+  function checkSelection() {
+    var sel = window.getSelection && window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) { hidePopover(); return; }
+    var txt = String(sel.toString() || "").trim();
+    if (txt.length < 2) { hidePopover(); return; }
+    var range = sel.getRangeAt(0);
+    var node = range.commonAncestorContainer;
+    var el = node && node.nodeType === 1 ? node : (node && node.parentElement);
+    var msgEl = el && el.closest && el.closest("#chatBox .message");
+    if (!msgEl) { hidePopover(); return; }
+    var rect = range.getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height)) { hidePopover(); return; }
+    var p = ensurePopover();
+    activeText = txt;
+    activeMsgEl = msgEl;
+    p.style.display = "flex";
+    var top = Math.max(10, rect.top - 48);
+    var left = Math.max(10, Math.min(window.innerWidth - 310, rect.left));
+    p.style.top = top + "px";
+    p.style.left = left + "px";
+  }
+  document.addEventListener("mouseup", function () { setTimeout(checkSelection, 20); });
+  document.addEventListener("touchend", function () { setTimeout(checkSelection, 80); });
+  document.addEventListener("selectionchange", function () { setTimeout(checkSelection, 60); });
+})();

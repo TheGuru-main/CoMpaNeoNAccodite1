@@ -846,6 +846,12 @@ async def org_create(req: OrgCreateRequest):
             ).hexdigest(),
             credential_active=True,
         )
+        _clean_org = re.sub(r"[^a-z0-9]+", "", (req.org_name or "org").lower()) or "org"
+        _clean_ph = "".join(ch for ch in str(req.phone or "") if ch.isdigit()) or "0000"
+        _auto_worker_cred = f"{_clean_org}:{_clean_ph}:{_secrets.token_hex(4)}"
+        settings_blob["default_worker_credential_hash"] = hashlib.sha256(_auto_worker_cred.encode("utf-8")).hexdigest()
+        settings_blob["default_worker_credential_hint"] = _auto_worker_cred
+        org.settings = dict(settings_blob)
         db.add(admin_membership)
 
         try:
@@ -894,6 +900,7 @@ async def org_create(req: OrgCreateRequest):
         token = create_access_token(str(admin_user.id))
         return {
             "access_token": token,
+            "worker_credential": _auto_worker_cred,
             "user": {
                 "id": str(admin_user.id),
                 "phone": admin_user.phone,

@@ -7152,29 +7152,36 @@ window.accdPersistAiMessage = accdPersistAiMessage;
 // ACCD-PWA-INSTALL-AND-SW
 (function () {
   if ("serviceWorker" in navigator) {
-    window.addEventListener("load", function () {
-      navigator.serviceWorker.register("sw.js").catch(function () {});
-    });
+    navigator.serviceWorker.register("sw.js").catch(function () {});
   }
   var deferredPrompt = null;
-  var banner = document.getElementById("pwaInstallBanner");
-  var hint = document.getElementById("pwaInstallHint");
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+  }
+  function isOnLanding() {
+    var auth = document.getElementById("authScreen");
+    return !document.body.classList.contains("logged-in") && (!auth || auth.classList.contains("active"));
+  }
   function showInstallBanner(msg) {
-    if (!banner) return;
-    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return;
+    var banner = document.getElementById("pwaInstallBanner");
+    var hint = document.getElementById("pwaInstallHint");
+    if (!banner || isStandalone() || !isOnLanding()) return;
     if (msg && hint) hint.textContent = msg;
-    banner.style.display = "flex";
+    banner.style.setProperty("display", "flex", "important");
+    banner.style.setProperty("visibility", "visible", "important");
+    banner.style.setProperty("opacity", "1", "important");
   }
   async function triggerInstall() {
     if (deferredPrompt) {
       deferredPrompt.prompt();
       try { await deferredPrompt.userChoice; } catch (e) {}
       deferredPrompt = null;
-      if (banner) banner.style.display = "none";
+      var b = document.getElementById("pwaInstallBanner");
+      if (b) b.style.setProperty("display", "none", "important");
       return;
     }
     var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
-    showInstallBanner(isIos ? "Tap Share -> Add to Home Screen to install" : "Open browser menu -> Install App / Add to Home Screen");
+    showInstallBanner(isIos ? "Tap Share then Add to Home Screen to install" : "Open browser menu then Install App / Add to Home Screen");
   }
   window.addEventListener("beforeinstallprompt", function (e) {
     e.preventDefault();
@@ -7183,139 +7190,27 @@ window.accdPersistAiMessage = accdPersistAiMessage;
   });
   window.addEventListener("appinstalled", function () {
     deferredPrompt = null;
-    if (banner) banner.style.display = "none";
+    var b = document.getElementById("pwaInstallBanner");
+    if (b) b.style.setProperty("display", "none", "important");
   });
-  document.addEventListener("DOMContentLoaded", function () {
+  function bootPwaUi() {
     var b1 = document.getElementById("btnLandingInstall");
     var b2 = document.getElementById("btnPwaInstallNow");
     var b3 = document.getElementById("btnPwaInstallClose");
-    if (b1) b1.addEventListener("click", triggerInstall);
-    if (b2) b2.addEventListener("click", triggerInstall);
-    if (b3) b3.addEventListener("click", function () {
-      sessionStorage.setItem("acd_pwa_dismissed", "1");
-      if (banner) banner.style.display = "none";
-    });
-    setTimeout(function () {
-      if (!deferredPrompt && !sessionStorage.getItem("acd_pwa_dismissed")) showInstallBanner();
-    }, 3500);
-  });
-})();
-
-// ACCD-ORG-DASHBOARD-SAFE-ROUTE
-(function () {
-  function syncOrgButton() {
-    var btn = document.getElementById("btnOrg");
-    if (!btn) return;
-    var u = window.currentUser || (typeof currentUser !== "undefined" ? currentUser : null) || {};
-    var orgs = Array.isArray(u.orgs) ? u.orgs : [];
-    var show = !!(window.hasOrg || (typeof hasOrg !== "undefined" && hasOrg) || orgs.length > 0 || String(u.account_type || "").toLowerCase() === "org" || String(u.role || "").toLowerCase() in {ceo:1,c_suite:1,hr:1,dept_head:1,manager:1,admin:1});
-    btn.style.display = show ? "inline-grid" : "none";
+    if (b1 && !b1.dataset.pwaBound) { b1.dataset.pwaBound = "1"; b1.addEventListener("click", triggerInstall); }
+    if (b2 && !b2.dataset.pwaBound) { b2.dataset.pwaBound = "1"; b2.addEventListener("click", triggerInstall); }
+    if (b3 && !b3.dataset.pwaBound) {
+      b3.dataset.pwaBound = "1";
+      b3.addEventListener("click", function () {
+        sessionStorage.setItem("acd_pwa_dismissed", "1");
+        var b = document.getElementById("pwaInstallBanner");
+        if (b) b.style.setProperty("display", "none", "important");
+      });
+    }
+    if (!sessionStorage.getItem("acd_pwa_dismissed")) {
+      setTimeout(function () { showInstallBanner(); }, 900);
+    }
   }
-  window.openOrgScreen = async function () {
-    document.querySelectorAll(".screen").forEach(function (s) { s.classList.remove("active"); });
-    var orgEl = document.getElementById("orgScreen");
-    if (orgEl) {
-      orgEl.classList.add("active");
-      orgEl.style.display = "flex";
-    }
-    var titleEl = document.getElementById("orgScreenTitle");
-    if (titleEl) titleEl.textContent = "Organization Dashboard";
-    try { if (typeof loadMe === "function") await loadMe(); } catch (e) { console.warn("[org] loadMe", e); }
-    var tab = (typeof orgActiveTab !== "undefined" && orgActiveTab) ? orgActiveTab : "members";
-    if (typeof renderOrgTab === "function") {
-      try { await renderOrgTab(tab); } catch (e2) { console.warn("[org] renderOrgTab", e2); }
-    }
-  };
-  document.addEventListener("click", function (ev) {
-    var btn = ev.target && ev.target.closest && ev.target.closest("#btnOrg");
-    if (btn) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      window.openOrgScreen();
-      return;
-    }
-    var back = ev.target && ev.target.closest && ev.target.closest("#btnBackFromOrg");
-    if (back) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      var orgEl = document.getElementById("orgScreen");
-      if (orgEl) { orgEl.classList.remove("active"); orgEl.style.display = "none"; }
-      var ms = document.getElementById("mainScreen");
-      if (ms) { ms.classList.add("active"); ms.style.display = "flex"; }
-      document.body.classList.add("logged-in");
-    }
-  }, true);
-  setInterval(syncOrgButton, 1000);
-  document.addEventListener("DOMContentLoaded", syncOrgButton);
-})();
-
-// ACCD-CANONICAL-SEND-AND-TRAIN-HOME
-(function () {
-  window.sendMessage = async function (text, isFirst) {
-    var msg = String(text || "").trim();
-    var refSnap = (typeof _replyTo !== "undefined" && _replyTo) ? Object.assign({}, _replyTo) : null;
-    if (!msg && !refSnap) return;
-    if (!currentRoomId) {
-      var room = await api("/rooms", "POST", { workspace_type: "personal_brainstorm", project_name: msg.slice(0, 60) || "Quick chat" });
-      currentRoomId = room.room_id || room.id;
-      window.currentRoomId = currentRoomId;
-      if (typeof loadRooms === "function") await loadRooms();
-    }
-    var optId = "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
-    if (!isFirst && typeof renderMessageItem === "function") {
-      renderMessageItem({
-        id: optId,
-        role: "user",
-        content: msg,
-        user_id: currentUser && currentUser.id,
-        full_name: (currentUser && currentUser.full_name) || "You",
-        avatar_url: (currentUser && currentUser.avatar_url) || null,
-        replies_to: refSnap ? refSnap.id : null,
-        replies_to_author: refSnap ? refSnap.author : null,
-        replies_to_preview: refSnap ? refSnap.preview : null
-      }, { mine: true });
-    }
-    if (typeof setReplyTo === "function") setReplyTo(null);
-    var wantStream = (typeof streamGenerate === "function") && (typeof window.accdShouldInvokeAi === "function" ? window.accdShouldInvokeAi(msg) : /@(ai|accodite)\b/i.test(msg));
-    var body = { content: msg, client_streams_ai: !!wantStream };
-    if (refSnap && refSnap.id) body.ref_message_id = refSnap.id;
-    try {
-      var data = await api("/rooms/" + encodeURIComponent(currentRoomId) + "/messages", "POST", body);
-      if (data && data.id) {
-        if (typeof _renderedIds !== "undefined") _renderedIds.add(data.id);
-        var el = document.querySelector(".message[data-message-id=\"" + optId + "\"]");
-        if (el) el.dataset.messageId = data.id;
-      }
-      if (data && data.ai_msg_id && typeof _renderedIds !== "undefined") _renderedIds.add(data.ai_msg_id);
-      if (!wantStream && data && Array.isArray(data.frames) && data.frames.length && typeof appendFrameMessage === "function") {
-        appendFrameMessage("ai", data.frames, []);
-      } else if (!wantStream && data && data.ai_invoked && data.content && data.content !== msg && typeof appendMessage === "function") {
-        appendMessage("ai", data.content);
-      }
-      if (wantStream && typeof window.accdStreamAiReply === "function" && !window.__accdAiStreamBusy) {
-        window.__accdAiStreamBusy = true;
-        try { await window.accdStreamAiReply(msg, { slideTarget: refSnap, room_id: currentRoomId }); } finally { window.__accdAiStreamBusy = false; }
-      }
-      return data;
-    } catch (e) {
-      if (typeof appendMessage === "function") appendMessage("ai", "Send failed: " + (e.message || e));
-      throw e;
-    }
-  };
-  sendMessage = window.sendMessage;
-
-  function routeTrainExitToHome() {
-    var tm = document.getElementById("trainingModal");
-    if (tm) tm.style.setProperty("display", "none", "important");
-    if (typeof window.acdGoHomeStrict === "function") window.acdGoHomeStrict();
-    else if (typeof showHomeState === "function") showHomeState();
-  }
-  document.addEventListener("click", function (ev) {
-    var closeTr = ev.target && ev.target.closest && ev.target.closest("#btnCloseTraining");
-    if (closeTr) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      routeTrainExitToHome();
-    }
-  }, true);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootPwaUi);
+  else bootPwaUi();
 })();

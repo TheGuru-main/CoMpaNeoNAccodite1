@@ -2076,6 +2076,77 @@ async def _accd_ready():
     from fastapi.responses import JSONResponse
     return JSONResponse(r, status_code=code)
 
+
+class BubbleSelectionReq(BaseModel):
+    action: str
+    selected_text: str
+    room_id: Optional[str] = None
+    message_id: Optional[str] = None
+    edited_text: Optional[str] = None
+
+@app.post("/api/bubble/selection-action")
+async def bubble_selection_action(req: BubbleSelectionReq, user: User = Depends(get_current_user)):
+    act = (req.action or "").strip().lower()
+    snippet = (req.selected_text or "").strip()
+    if not snippet:
+        raise HTTPException(400, "selected_text is required")
+    if act not in ("analyze", "explore", "expand", "save_to_pstm", "edit"):
+        raise HTTPException(400, f"unsupported selection action: {act}")
+    if act == "save_to_pstm":
+        from memory.instance_grid import OwnerRef, load_or_create_instance_grid, save_instance_grid
+        from memory.owner_identity import phone_uid
+        from memory.grid_namespaces import place_in_owner_grid
+        import uuid as _u
+        ph = phone_uid(getattr(user, "phone", None))
+        if not ph:
+            raise HTTPException(400, "phone UID required for private PSTM")
+        owner = OwnerRef("user", ph)
+        ugrid = load_or_create_instance_grid(owner)
+        obj_name = f"PSTM_{_u.uuid4().hex[:8]}"
+        placed = place_in_owner_grid(
+            ugrid,
+            ns="workflow",
+            object_name=obj_name,
+            text=snippet[:8000],
+            description="Highlighted snippet saved to private PSTM",
+            owner_phone_uid=ph,
+            workspace_id="",
+        )
+        save_instance_grid(owner, ugrid)
+        return {"ok": True, "action": "save_to_pstm", "object_name": obj_name, "placement": placed}
+    if act == "edit":
+        updated = (req.edited_text or snippet).strip()
+        if req.room_id and req.message_id:
+            db = SessionLocal()
+            try:
+                from db_models import Message
+                row = db.query(Message).filter(Message.id == req.message_id).first()
+                if row and str(getattr(row, "user_id", "")) == str(user.id):
+                    row.content = updated[:50000]
+                    db.commit()
+                    return {"ok": True, "action": "edit", "persisted": True, "edited_text": row.content}
+            finally:
+                db.close()
+        return {"ok": True, "action": "edit", "persisted": False, "edited_text": updated}
+    ensure_request_grid(user=user, room_id=req.room_id)
+    ctx = get_context_from_memory(snippet[:600], workspace_id=req.room_id)
+    prefix_map = {
+        "analyze": "#analyze Break down structure, risks, dependencies, and assumptions in this selection:",
+        "explore": "Explore related concepts, edge cases, and deeper technical context for this selection:",
+        "expand": "Expand this selection into clear, actionable step-by-step instructions with checks:",
+    }
+    prompt = build_prompt(
+        query=f"{prefix_map[act]}\n\n{snippet[:3000]}",
+        context=ctx,
+        domain="board_light" if act == "analyze" else "general",
+        language=getattr(user, "language", "en") or "en",
+        temperament=getattr(user, "temperament", "sanguine") or "sanguine",
+    )
+    out_txt = generate_from_prompt(prompt, 1024, 0.35)
+    if not enforce_rules(out_txt, getattr(user, "temperament", "sanguine")):
+        out_txt = "I apologize, but I cannot provide that answer."
+    return {"ok": True, "action": act, "result": out_txt}
+
 @app.get("/health")
 async def _accd_health():
     return {"ok": True, "service": "accodite"}

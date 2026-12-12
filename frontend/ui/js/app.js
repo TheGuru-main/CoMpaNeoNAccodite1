@@ -7369,6 +7369,13 @@ window.accdPersistAiMessage = accdPersistAiMessage;
   var pop = null;
   var activeText = "";
   var activeMsgEl = null;
+  function hasOtherOpenPopover() {
+    var existing = document.querySelectorAll(".selection-popover, .code-selection-menu, [data-selection-popup]");
+    for (var i = 0; i < existing.length; i++) {
+      if (existing[i].id !== "acdSelPopover" && existing[i].offsetParent !== null) return true;
+    }
+    return false;
+  }
   function ensurePopover() {
     if (pop) return pop;
     pop = document.createElement("div");
@@ -7378,7 +7385,7 @@ window.accdPersistAiMessage = accdPersistAiMessage;
       "<button type=\"button\" data-act=\"analyze\">Analyze</button>" +
       "<button type=\"button\" data-act=\"explore\">Explore</button>" +
       "<button type=\"button\" data-act=\"expand\">Expand</button>" +
-      "<button type=\"button\" data-act=\"pstm\">Save to PSTM</button>" +
+      "<button type=\"button\" data-act=\"save_to_pstm\">Save to PSTM</button>" +
       "<button type=\"button\" data-act=\"edit\">Edit</button>";
     document.body.appendChild(pop);
     pop.addEventListener("mousedown", function (e) { e.preventDefault(); });
@@ -7386,36 +7393,37 @@ window.accdPersistAiMessage = accdPersistAiMessage;
       var btn = e.target && e.target.closest && e.target.closest("button[data-act]");
       if (!btn || !activeText) return;
       var act = btn.getAttribute("data-act");
-      var snippet = activeText.slice(0, 1200);
+      var snippet = activeText.slice(0, 3000);
       var msgEl = activeMsgEl;
+      var msgId = msgEl && msgEl.dataset ? msgEl.dataset.messageId : null;
+      var roomId = window.currentRoomId || (typeof currentRoomId !== "undefined" ? currentRoomId : null);
       hidePopover();
       try { window.getSelection().removeAllRanges(); } catch (_e) {}
       if (act === "edit") {
         var editBtn = msgEl && msgEl.querySelector("[data-action=\"edit\"], .msg-edit-btn, [title*=\"Edit\"]");
         if (editBtn) { editBtn.click(); return; }
-        var inp = document.getElementById("promptInput");
-        if (inp) { inp.value = snippet; inp.focus(); }
-        return;
-      }
-      if (act === "pstm") {
-        try {
-          var name = "PSTM_" + Date.now().toString(36);
-          await api("/grid/ns/place", "POST", {
-            ns: "workflow",
-            object_name: name,
-            text: snippet,
-            description: "Saved from bubble highlight (private PSTM)",
-            workspace_id: ""
-          });
-          if (typeof appendMessage === "function") appendMessage("ai", "Saved selection to your private PSTM (" + name + ").");
-        } catch (err) {
-          if (typeof appendMessage === "function") appendMessage("ai", "Save to PSTM failed: " + (err.message || err));
+        var edited = window.prompt("Edit selected text:", snippet);
+        if (edited === null) return;
+        var resEdit = await api("/api/bubble/selection-action", "POST", { action: "edit", selected_text: snippet, edited_text: edited, room_id: roomId, message_id: msgId });
+        if (resEdit && resEdit.persisted && msgEl) {
+          var bodyEl = msgEl.querySelector(".ai-body, .msg-body, .frame-prose");
+          if (bodyEl) bodyEl.textContent = resEdit.edited_text;
+        } else {
+          var inp = document.getElementById("promptInput");
+          if (inp) { inp.value = edited; inp.focus(); }
         }
         return;
       }
-      var prefix = act === "analyze" ? "@AI #analyze " : (act === "explore" ? "@AI explore in detail: " : "@AI expand step-by-step: ");
-      var q = prefix + "\"" + snippet + "\"";
-      if (typeof window.sendMessage === "function") await window.sendMessage(q, false);
+      try {
+        var res = await api("/api/bubble/selection-action", "POST", { action: act, selected_text: snippet, room_id: roomId, message_id: msgId });
+        if (act === "save_to_pstm" && res && res.object_name) {
+          if (typeof appendMessage === "function") appendMessage("ai", "Saved to private PSTM as " + res.object_name + ".");
+        } else if (res && res.result && typeof appendMessage === "function") {
+          appendMessage("ai", res.result);
+        }
+      } catch (err) {
+        if (typeof appendMessage === "function") appendMessage("ai", "Selection action failed: " + (err.message || err));
+      }
     });
     return pop;
   }
@@ -7425,6 +7433,7 @@ window.accdPersistAiMessage = accdPersistAiMessage;
     activeMsgEl = null;
   }
   function checkSelection() {
+    if (hasOtherOpenPopover()) { hidePopover(); return; }
     var sel = window.getSelection && window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) { hidePopover(); return; }
     var txt = String(sel.toString() || "").trim();
@@ -7440,12 +7449,10 @@ window.accdPersistAiMessage = accdPersistAiMessage;
     activeText = txt;
     activeMsgEl = msgEl;
     p.style.display = "flex";
-    var top = Math.max(10, rect.top - 48);
-    var left = Math.max(10, Math.min(window.innerWidth - 310, rect.left));
-    p.style.top = top + "px";
-    p.style.left = left + "px";
+    p.style.top = Math.max(10, rect.top - 48) + "px";
+    p.style.left = Math.max(10, Math.min(window.innerWidth - 320, rect.left)) + "px";
   }
-  document.addEventListener("mouseup", function () { setTimeout(checkSelection, 20); });
-  document.addEventListener("touchend", function () { setTimeout(checkSelection, 80); });
-  document.addEventListener("selectionchange", function () { setTimeout(checkSelection, 60); });
+  document.addEventListener("mouseup", function () { setTimeout(checkSelection, 25); });
+  document.addEventListener("touchend", function () { setTimeout(checkSelection, 85); });
+  document.addEventListener("selectionchange", function () { setTimeout(checkSelection, 65); });
 })();

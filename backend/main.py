@@ -600,6 +600,15 @@ class ResearchRequest(BaseModel):
 class CrawlRequest(BaseModel):
     url: str
 
+class TokenizeRequest(BaseModel):
+    text: str
+    lang: str = "en"
+
+class IndexRequest(BaseModel):
+    text: str
+    lang: str = "en"
+    source: str = ""
+
 class TrainRequest(BaseModel):
     epochs: int = 1           # manual trigger default; pass more for a long run
     batch_size: int = 8
@@ -1986,24 +1995,24 @@ async def get_messages(other_phone: str, user: User = Depends(get_current_user))
 
 # Public API endpoints (indexer, crawler, tokenizer, general AI)
 @app.post("/api/v1/public/tokenize")
-async def public_tokenize(text: str, lang: str = "en", api_key: str = Depends(verify_api_key)):
-    tokens = tokenize(text, lang)
+async def public_tokenize(req: TokenizeRequest, api_key=Depends(verify_api_key)):
+    tokens = tokenize(req.text, req.lang)
     return {
         "tokens": tokens,
-        "grid_dims": grid_dims(lang),
+        "grid_dims": grid_dims(req.lang),
         "languages": supported_languages()
     }
 
 @app.post("/api/v1/public/index")
-async def public_index(text: str, lang: str = "en", source: str = "", api_key=Depends(verify_api_key)):
+async def public_index(req: IndexRequest, api_key=Depends(verify_api_key)):
     grid = _bind_api_key_grid(api_key)
-    return {"doc_id": grid.add_document(text, lang, source), "message": "Document indexed"}
+    return {"doc_id": grid.add_document(req.text, req.lang, req.source), "message": "Document indexed"}
 
 @app.post("/api/v1/public/crawl")
-async def public_crawl(url: str, api_key=Depends(verify_api_key)):
+async def public_crawl(req: CrawlRequest, api_key=Depends(verify_api_key)):
     if api_key is None:
         raise HTTPException(403, "Scoped user/org API key required")
-    doc_id, words = _crawl_into_tenant_grid(url, user_id=str(getattr(api_key, "user_id", "") or "") or None, org_id=str(getattr(api_key, "organization_id", "") or "") or None)
+    doc_id, words = _crawl_into_tenant_grid(req.url, user_id=str(getattr(api_key, "user_id", "") or "") or None, org_id=str(getattr(api_key, "organization_id", "") or "") or None)
     return {"doc_id": doc_id, "words": words}
 
 @app.post("/api/v1/public/generate")
@@ -2031,7 +2040,9 @@ async def public_research(req: ResearchRequest, api_key: str = Depends(verify_ap
     return await research(req)
 
 @app.post("/api/v1/public/train")
-async def public_train(req: TrainRequest, api_key: str = Depends(verify_api_key)):
+async def public_train(req: TrainRequest, api_key=Depends(verify_api_key)):
+    if api_key is not None:
+        raise HTTPException(403, "Training needs the platform admin key")
     return await train(req)
 
 # ==============================================================================

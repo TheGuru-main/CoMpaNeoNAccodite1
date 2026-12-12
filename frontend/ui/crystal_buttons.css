@@ -488,3 +488,31 @@ body:not(.logged-in) .auth-container {
 body:not(.logged-in) #authLanding.active { max-width: 1120px !important; margin: 0 auto !important; }
 .acd-byline { font-size: 0.92rem; font-weight: 700; letter-spacing: 0.03em; color: #7dd3fc; margin: -4px 0 14px; }
 .acd-landing-footer { margin-top: 36px; padding: 20px 12px 12px; border-top: 1px solid rgba(255,255,255,0.14); text-align: center; font-size: 0.88rem; font-weight: 600; color: #cbd5e1; }
+
+/* ACCD-LANDING-POLISH-V2 */
+body:not(.logged-in) .auth-container { display: flex !important; flex-direction: column !important; min-height: 100dvh !important; }
+body:not(.logged-in) #authLanding.active { display: flex !important; flex-direction: column !important; flex: 1 1 auto !important; width: 100% !important; max-width: 1120px !important; margin: 0 auto !important; }
+body:not(.logged-in) #authLanding h1 { font-size: clamp(2rem, 4.5vw, 2.85rem) !important; gap: 12px !important; margin-bottom: 10px !important; }
+body:not(.logged-in) #authLanding h1 .acd-brain-svg, .top-header .acd-brain-svg { width: 36px !important; height: 36px !important; flex: 0 0 auto !important; }
+.top-header #activeRoomTitle { font-size: 1.28rem !important; font-weight: 800 !important; letter-spacing: 0.01em !important; gap: 8px !important; }
+body:not(.logged-in) #authLanding .auth-choices { margin-top: 22px !important; margin-bottom: 28px !important; padding-bottom: 28px !important; border-bottom: 1px solid rgba(125, 211, 252, 0.22) !important; }
+body:not(.logged-in) #authLanding .acd-showcase { margin-top: 10px !important; margin-bottom: 28px !important; padding: 22px 18px !important; }
+body:not(.logged-in) #authLanding .acd-slide h3, body:not(.logged-in) #authLanding .acd-landing-story h3 { margin-top: 18px !important; margin-bottom: 12px !important; }
+body:not(.logged-in) #authLanding .acd-pillars { margin-top: 10px !important; margin-bottom: 28px !important; padding-bottom: 28px !important; border-bottom: 1px solid rgba(125, 211, 252, 0.22) !important; gap: 14px !important; }
+body:not(.logged-in) #authLanding .acd-landing-story { margin-top: 8px !important; padding-bottom: 24px !important; }
+body:not(.logged-in) .acd-landing-footer { margin-top: auto !important; padding: 22px 12px 14px !important; border-top: 1px solid rgba(125, 211, 252, 0.25) !important; text-align: center !important; font-size: 0.92rem !important; font-weight: 700 !important; color: #e2e8f0 !important; width: 100% !important; }
+
+/* ACCD-CARD-BG-AND-PWA-POPUP */
+.acd-slide[data-slide="0"] { background: linear-gradient(135deg, rgba(11,17,32,0.82), rgba(12,74,110,0.76)), url("assets/card-org.png") center/cover no-repeat !important; }
+.acd-slide[data-slide="1"] { background: linear-gradient(135deg, rgba(11,17,32,0.84), rgba(30,27,75,0.78)), url("assets/card-tech.png") center/cover no-repeat !important; }
+.acd-slide[data-slide="2"] { background: linear-gradient(135deg, rgba(11,17,32,0.82), rgba(19,78,74,0.76)), url("assets/card-ai.png") center/cover no-repeat !important; }
+.acd-slide[data-slide="3"] { background: linear-gradient(135deg, rgba(11,17,32,0.82), rgba(88,28,135,0.74)), url("assets/card-friends.png") center/cover no-repeat !important; }
+.acd-pillar-card:nth-child(1) { background: linear-gradient(135deg, rgba(11,17,32,0.86), rgba(30,27,75,0.82)), url("assets/card-tech.png") center/cover no-repeat !important; }
+.acd-pillar-card:nth-child(2) { background: linear-gradient(135deg, rgba(11,17,32,0.86), rgba(12,74,110,0.82)), url("assets/card-org.png") center/cover no-repeat !important; }
+.acd-pillar-card:nth-child(3) { background: linear-gradient(135deg, rgba(11,17,32,0.86), rgba(88,28,135,0.78)), url("assets/card-friends.png") center/cover no-repeat !important; }
+.pwa-install-popup {
+  position: fixed; left: 12px; right: 12px; bottom: 16px; max-width: 460px; margin: 0 auto; z-index: 15000;
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 16px;
+  background: rgba(15, 23, 42, 0.94); border: 1px solid rgba(56, 189, 248, 0.55);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 14px 36px rgba(0,0,0,0.5);
+}

@@ -7148,3 +7148,55 @@ async function accdPersistAiMessage(roomId, content, refId) {
   }
 }
 window.accdPersistAiMessage = accdPersistAiMessage;
+
+// ACCD-PWA-INSTALL-AND-SW
+(function () {
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js").catch(function () {});
+    });
+  }
+  var deferredPrompt = null;
+  var banner = document.getElementById("pwaInstallBanner");
+  var hint = document.getElementById("pwaInstallHint");
+  function showInstallBanner(msg) {
+    if (!banner) return;
+    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return;
+    if (msg && hint) hint.textContent = msg;
+    banner.style.display = "flex";
+  }
+  async function triggerInstall() {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      try { await deferredPrompt.userChoice; } catch (e) {}
+      deferredPrompt = null;
+      if (banner) banner.style.display = "none";
+      return;
+    }
+    var isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
+    showInstallBanner(isIos ? "Tap Share -> Add to Home Screen to install" : "Open browser menu -> Install App / Add to Home Screen");
+  }
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault();
+    deferredPrompt = e;
+    if (!sessionStorage.getItem("acd_pwa_dismissed")) showInstallBanner("Install for instant full-screen access");
+  });
+  window.addEventListener("appinstalled", function () {
+    deferredPrompt = null;
+    if (banner) banner.style.display = "none";
+  });
+  document.addEventListener("DOMContentLoaded", function () {
+    var b1 = document.getElementById("btnLandingInstall");
+    var b2 = document.getElementById("btnPwaInstallNow");
+    var b3 = document.getElementById("btnPwaInstallClose");
+    if (b1) b1.addEventListener("click", triggerInstall);
+    if (b2) b2.addEventListener("click", triggerInstall);
+    if (b3) b3.addEventListener("click", function () {
+      sessionStorage.setItem("acd_pwa_dismissed", "1");
+      if (banner) banner.style.display = "none";
+    });
+    setTimeout(function () {
+      if (!deferredPrompt && !sessionStorage.getItem("acd_pwa_dismissed")) showInstallBanner();
+    }, 3500);
+  });
+})();

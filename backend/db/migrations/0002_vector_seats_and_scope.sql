@@ -1,4 +1,3 @@
--- 0002_vector_seats_and_scope.sql
 CREATE TABLE IF NOT EXISTS grid_vector_seats (
     id SERIAL PRIMARY KEY,
     owner_key VARCHAR(160) NOT NULL,

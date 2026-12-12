@@ -13,8 +13,9 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
+from model.lora_gate import SNAPSHOT_FILES, gate, snapshot_ready
+
 TARGETS = ("q_linear", "v_linear", "out_linear")
-SNAPSHOT_FILES = ("companion_model.pth", "tokenizer_vocab.json")
 
 
 class LoRALinear(nn.Module):
@@ -33,17 +34,6 @@ class LoRALinear(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.base(x) + (x @ self.lora_a.t() @ self.lora_b.t()) * self.scale
-
-
-def snapshot_ready(snapshot_dir: str | os.PathLike) -> bool:
-    root = Path(snapshot_dir)
-    return all((root / name).is_file() for name in SNAPSHOT_FILES)
-
-
-def gate(snapshot_dir: str | os.PathLike) -> tuple[bool, str]:
-    if snapshot_ready(snapshot_dir):
-        return True, "awake: platform snapshot present"
-    return False, "asleep: no platform snapshot yet"
 
 
 def attach(model: nn.Module, *, rank: int = 8, alpha: float = 16.0, targets=TARGETS) -> int:

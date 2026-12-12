@@ -2093,6 +2093,7 @@ async def bubble_selection_action(req: BubbleSelectionReq, user: User = Depends(
     if act not in ("analyze", "explore", "expand", "save_to_pstm", "edit"):
         raise HTTPException(400, f"unsupported selection action: {act}")
     if act == "save_to_pstm":
+        # Silent private PSTM write only: never invokes AI; AI crawls this on future turns
         from memory.instance_grid import OwnerRef, load_or_create_instance_grid, save_instance_grid
         from memory.owner_identity import phone_uid
         from memory.grid_namespaces import place_in_owner_grid
@@ -2108,12 +2109,13 @@ async def bubble_selection_action(req: BubbleSelectionReq, user: User = Depends(
             ns="workflow",
             object_name=obj_name,
             text=snippet[:8000],
-            description="Highlighted snippet saved to private PSTM",
+            description="Private PSTM highlight note (AI crawlable)",
             owner_phone_uid=ph,
             workspace_id="",
+            extra={"pstm_private": True, "source_room": str(req.room_id or "")},
         )
         save_instance_grid(owner, ugrid)
-        return {"ok": True, "action": "save_to_pstm", "object_name": obj_name, "placement": placed}
+        return {"ok": True, "action": "save_to_pstm", "ai_invoked": False, "object_name": obj_name, "placement": placed}
     if act == "edit":
         updated = (req.edited_text or snippet).strip()
         if req.room_id and req.message_id:
@@ -2124,71 +2126,63 @@ async def bubble_selection_action(req: BubbleSelectionReq, user: User = Depends(
                 if row and str(getattr(row, "user_id", "")) == str(user.id):
                     row.content = updated[:50000]
                     db.commit()
-                    return {"ok": True, "action": "edit", "persisted": True, "edited_text": row.content}
+                    return {"ok": True, "action": "edit", "ai_invoked": False, "persisted": True, "edited_text": row.content}
             finally:
                 db.close()
-        return {"ok": True, "action": "edit", "persisted": False, "edited_text": updated}
+        return {"ok": True, "action": "edit", "ai_invoked": False, "persisted": False, "edited_text": updated}
+    # Auto-AI-invoked room-aware directive execution (Analyze / Explore / Expand)
+    ws_name = ""
+    pstm_ctx = {"name": getattr(user, "full_name", "") or "", "phone": getattr(user, "phone", "") or ""}
+    db = SessionLocal()
+    try:
+        from db_models import Workspace, OrganizationMembership
+        if req.room_id:
+            ws = db.query(Workspace).filter(Workspace.id == req.room_id).first()
+            if ws:
+                ws_name = ws.project_name or ws.department or ""
+        mem = db.query(OrganizationMembership).filter(OrganizationMembership.user_id == user.id, OrganizationMembership.credential_active == True).first()
+        if mem:
+            pstm_ctx["role"] = mem.role or ""
+            pstm_ctx["department"] = mem.department or ""
+            pstm_ctx["title"] = mem.title or ""
+    finally:
+        db.close()
     ensure_request_grid(user=user, room_id=req.room_id)
     ctx = get_context_from_memory(snippet[:600], workspace_id=req.room_id)
-    prefix_map = {
-        "analyze": "#analyze Break down structure, risks, dependencies, and assumptions in this selection:",
-        "explore": "Explore related concepts, edge cases, and deeper technical context for this selection:",
-        "expand": "Expand this selection into clear, actionable step-by-step instructions with checks:",
+    dom_map = {"analyze": "board_light", "explore": "research", "expand": "plan"}
+    dir_map = {
+        "analyze": "#analyze Inspect structure, dependencies, risks, and role boundaries in this selection:",
+        "explore": "#research Explore deeper technical context, related patterns, and implications of this selection:",
+        "expand": "#plan Expand this selection into an ordered, verifiable step-by-step action plan:",
     }
     prompt = build_prompt(
-        query=f"{prefix_map[act]}\n\n{snippet[:3000]}",
+        query=f"{dir_map[act]}\n\n{snippet[:3000]}",
         context=ctx,
-        domain="board_light" if act == "analyze" else "general",
+        workspace_name=ws_name,
+        domain=dom_map[act],
+        intent=act,
         language=getattr(user, "language", "en") or "en",
         temperament=getattr(user, "temperament", "sanguine") or "sanguine",
+        pstm_context=pstm_ctx,
     )
     out_txt = generate_from_prompt(prompt, 1024, 0.35)
     if not enforce_rules(out_txt, getattr(user, "temperament", "sanguine")):
         out_txt = "I apologize, but I cannot provide that answer."
-    return {"ok": True, "action": act, "result": out_txt}
-
-
-class MyersDiffReq(BaseModel):
-    before: str = ""
-    after: str = ""
-    filename: str = "snippet"
-
-@app.post("/api/copilot/myers-diff")
-async def copilot_myers_diff(req: MyersDiffReq, user: User = Depends(get_current_user)):
-    from agent.myers_diff import explain_myers_diff
-    role = getattr(user, "role", None) or "member"
-    return explain_myers_diff(req.before, req.after, filename=req.filename, role=str(role))
-
-@app.get("/api/copilot/improvement-metrics")
-async def copilot_improvement_metrics(org_id: Optional[str] = None, user: User = Depends(get_current_user)):
-    from agent.metrics_advisor import build_improvement_metrics
-    db = SessionLocal()
-    try:
-        return build_improvement_metrics(db, str(user.id), org_id=org_id)
-    finally:
-        db.close()
-
-@app.get("/api/copilot/career-news")
-async def copilot_career_news(org_id: Optional[str] = None, user: User = Depends(get_current_user)):
-    from agent.metrics_advisor import fetch_career_tailored_news
-    from db_models import Organization, OrganizationMembership
-    role, dept, title, org_type = "builder", "engineering", "", "software"
-    db = SessionLocal()
-    try:
-        q = db.query(OrganizationMembership).filter(OrganizationMembership.user_id == user.id, OrganizationMembership.credential_active == True)
-        if org_id:
-            q = q.filter(OrganizationMembership.organization_id == org_id)
-        mem = q.first()
-        if mem:
-            role = mem.role or role
-            dept = mem.department or dept
-            title = mem.title or ""
-            org = db.query(Organization).filter(Organization.id == mem.organization_id).first()
-            if org and isinstance(org.settings, dict):
-                org_type = org.settings.get("org_type") or org_type
-    finally:
-        db.close()
-    return fetch_career_tailored_news(role=role, department=dept, title=title, org_type=org_type)
+    saved_msg = None
+    if req.room_id:
+        try:
+            from agent.stream_persist import persist_stream_ai_reply
+            saved_msg = persist_stream_ai_reply(
+                user=user,
+                text=out_txt,
+                workspace_id=req.room_id,
+                room_id=req.room_id,
+                ref_message_id=req.message_id,
+                prompt=f"[{act}] {snippet[:200]}",
+            )
+        except Exception:
+            saved_msg = None
+    return {"ok": True, "action": act, "ai_invoked": True, "result": out_txt, "saved": saved_msg}
 
 @app.get("/health")
 async def _accd_health():

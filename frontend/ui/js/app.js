@@ -7416,9 +7416,15 @@ window.accdPersistAiMessage = accdPersistAiMessage;
       }
       try {
         var res = await api("/api/bubble/selection-action", "POST", { action: act, selected_text: snippet, room_id: roomId, message_id: msgId });
-        if (act === "save_to_pstm" && res && res.object_name) {
-          if (typeof appendMessage === "function") appendMessage("ai", "Saved to private PSTM as " + res.object_name + ".");
-        } else if (res && res.result && typeof appendMessage === "function") {
+        if (act === "save_to_pstm") {
+          var toast = document.createElement("div");
+          toast.style.cssText = "position:fixed;bottom:76px;left:50%;transform:translateX(-50%);z-index:16500;padding:8px 14px;border-radius:999px;background:rgba(15,23,42,0.95);border:1px solid #38bdf8;color:#e2e8f0;font-size:12px;font-weight:700;";
+          toast.textContent = "Saved to private PSTM (" + ((res && res.object_name) || "note") + ") - AI will crawl automatically";
+          document.body.appendChild(toast);
+          setTimeout(function () { toast.remove(); }, 2800);
+          return;
+        }
+        if (res && res.result && typeof appendMessage === "function") {
           appendMessage("ai", res.result);
         }
       } catch (err) {

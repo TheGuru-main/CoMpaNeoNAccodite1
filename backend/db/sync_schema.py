@@ -128,6 +128,7 @@ def sync_schema(engine: Engine) -> List[str]:
                 print(f"[schema-sync] FAILED {tname}.{col.name}: "
                       f"{type(e).__name__}: {e}")
 
+    apply_sql_migrations(engine)
     if not added:
         print("[schema-sync] schema is current")
     return added
@@ -211,3 +212,23 @@ def ensure_unique_constraints(engine) -> List[str]:
             print(f"[unique] FAILED {cname}: {type(e).__name__}: {e}")
 
     return added
+
+def apply_sql_migrations(engine: Engine) -> List[str]:
+    from pathlib import Path as _P
+    mig_dir = _P(__file__).resolve().parent / "migrations"
+    if not mig_dir.is_dir():
+        return []
+    applied: List[str] = []
+    for sql_file in sorted(mig_dir.glob("*.sql")):
+        raw = sql_file.read_text(encoding="utf-8").strip()
+        if not raw:
+            continue
+        try:
+            with engine.begin() as conn:
+                for stmt in [s.strip() for s in raw.split(";") if s.strip()]:
+                    conn.execute(text(stmt))
+            applied.append(sql_file.name)
+            print(f"[schema-sync] applied {sql_file.name}")
+        except Exception as e:
+            print(f"[schema-sync] migration {sql_file.name}: {type(e).__name__}: {e}")
+    return applied

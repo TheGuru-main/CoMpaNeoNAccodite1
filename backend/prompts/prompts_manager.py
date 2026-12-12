@@ -1770,6 +1770,16 @@ class PromptManager:
             parts.append(_pstm)
 
         parts.append(temperament_directive(temp_key))
+        try:
+            from agent.impersonate import resolve_persona, persona_directive
+            from agent.adapt import build_adaptation_directive
+            _pkey = resolve_persona(query=query, domain=domain, room_type=workspace_name)
+            parts.append(persona_directive(_pkey))
+            _adapt = build_adaptation_directive(query=query, pstm=pstm_context, history=conversation_history)
+            if _adapt:
+                parts.append(_adapt)
+        except Exception:
+            pass
         if dialect:
             parts.append(f"Dialect for narration: {dialect}")
         if verifier:

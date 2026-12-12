@@ -2147,6 +2147,49 @@ async def bubble_selection_action(req: BubbleSelectionReq, user: User = Depends(
         out_txt = "I apologize, but I cannot provide that answer."
     return {"ok": True, "action": act, "result": out_txt}
 
+
+class MyersDiffReq(BaseModel):
+    before: str = ""
+    after: str = ""
+    filename: str = "snippet"
+
+@app.post("/api/copilot/myers-diff")
+async def copilot_myers_diff(req: MyersDiffReq, user: User = Depends(get_current_user)):
+    from agent.myers_diff import explain_myers_diff
+    role = getattr(user, "role", None) or "member"
+    return explain_myers_diff(req.before, req.after, filename=req.filename, role=str(role))
+
+@app.get("/api/copilot/improvement-metrics")
+async def copilot_improvement_metrics(org_id: Optional[str] = None, user: User = Depends(get_current_user)):
+    from agent.metrics_advisor import build_improvement_metrics
+    db = SessionLocal()
+    try:
+        return build_improvement_metrics(db, str(user.id), org_id=org_id)
+    finally:
+        db.close()
+
+@app.get("/api/copilot/career-news")
+async def copilot_career_news(org_id: Optional[str] = None, user: User = Depends(get_current_user)):
+    from agent.metrics_advisor import fetch_career_tailored_news
+    from db_models import Organization, OrganizationMembership
+    role, dept, title, org_type = "builder", "engineering", "", "software"
+    db = SessionLocal()
+    try:
+        q = db.query(OrganizationMembership).filter(OrganizationMembership.user_id == user.id, OrganizationMembership.credential_active == True)
+        if org_id:
+            q = q.filter(OrganizationMembership.organization_id == org_id)
+        mem = q.first()
+        if mem:
+            role = mem.role or role
+            dept = mem.department or dept
+            title = mem.title or ""
+            org = db.query(Organization).filter(Organization.id == mem.organization_id).first()
+            if org and isinstance(org.settings, dict):
+                org_type = org.settings.get("org_type") or org_type
+    finally:
+        db.close()
+    return fetch_career_tailored_news(role=role, department=dept, title=title, org_type=org_type)
+
 @app.get("/health")
 async def _accd_health():
     return {"ok": True, "service": "accodite"}

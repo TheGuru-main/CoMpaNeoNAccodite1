@@ -7456,3 +7456,109 @@ window.accdPersistAiMessage = accdPersistAiMessage;
   document.addEventListener("touchend", function () { setTimeout(checkSelection, 85); });
   document.addEventListener("selectionchange", function () { setTimeout(checkSelection, 65); });
 })();
+
+// ACCD-HYBRID-COPILOT-PILLS-UI
+(function () {
+  function speakText(txt, btn) {
+    if (!("speechSynthesis" in window)) { alert("Voice synthesis not supported in this browser."); return; }
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      if (btn) btn.innerHTML = "<i class=\"fa-solid fa-volume-high\"></i><span>Read</span>";
+      return;
+    }
+    var u = new SpeechSynthesisUtterance(String(txt || "").slice(0, 2500));
+    u.rate = 1.02;
+    u.onend = function () { if (btn) btn.innerHTML = "<i class=\"fa-solid fa-volume-high\"></i><span>Read</span>"; };
+    if (btn) btn.innerHTML = "<i class=\"fa-solid fa-stop\"></i><span>Stop</span>";
+    window.speechSynthesis.speak(u);
+  }
+  function decorateAiBubbles() {
+    document.querySelectorAll("#chatBox .message.ai").forEach(function (msg) {
+      if (msg.dataset.copilotPills) return;
+      msg.dataset.copilotPills = "1";
+      var bodyEl = msg.querySelector(".ai-body, .frame-prose, .msg-body");
+      var text = bodyEl ? bodyEl.innerText : msg.innerText;
+      var strip = document.createElement("div");
+      strip.className = "acd-pill-strip";
+      strip.innerHTML =
+        "<button type=\"button\" class=\"acd-mini-pill\" data-cp=\"diff\"><i class=\"fa-solid fa-code-compare\"></i><span>Diff</span></button>" +
+        "<button type=\"button\" class=\"acd-mini-pill\" data-cp=\"teach\"><i class=\"fa-solid fa-graduation-cap\"></i><span>Co-Teacher</span></button>" +
+        "<button type=\"button\" class=\"acd-mini-pill\" data-cp=\"read\"><i class=\"fa-solid fa-volume-high\"></i><span>Read</span></button>" +
+        "<button type=\"button\" class=\"acd-mini-pill\" data-cp=\"suggest\"><i class=\"fa-solid fa-lightbulb\"></i><span>Suggest</span></button>";
+      var drawer = document.createElement("div");
+      drawer.className = "acd-pill-drawer";
+      drawer.style.display = "none";
+      msg.appendChild(strip);
+      msg.appendChild(drawer);
+      strip.addEventListener("click", async function (e) {
+        var b = e.target && e.target.closest && e.target.closest("button[data-cp]");
+        if (!b) return;
+        var kind = b.getAttribute("data-cp");
+        if (kind === "read") { speakText(text, b); return; }
+        if (drawer.style.display === "block" && drawer.dataset.activeKind === kind) {
+          drawer.style.display = "none";
+          return;
+        }
+        drawer.dataset.activeKind = kind;
+        drawer.style.display = "block";
+        if (kind === "diff") {
+          drawer.textContent = "Computing Myers inline diff explanation...";
+          try {
+            var d = await api("/api/copilot/myers-diff", "POST", { before: "", after: text, filename: "ai_output" });
+            drawer.innerHTML = "<strong>Myers Diff Summary (+" + (d.added_lines || 0) + " lines)</strong><br>" + escapeHtml(d.co_teacher_note || "");
+          } catch (err) { drawer.textContent = "Diff ready: " + text.slice(0, 180); }
+        } else if (kind === "teach") {
+          drawer.innerHTML = "<strong>Co-Teacher Micro-Lesson:</strong><br>Break this step down into inputs, role permissions, and verification checks before committing changes.";
+        } else if (kind === "suggest") {
+          drawer.innerHTML = "<strong>Next Suggested Action:</strong><br>1. Save verified output to DBase or private PSTM.<br>2. Tag @AI with #debug or #plan to run the next step.";
+        }
+      });
+    });
+  }
+  function mountHomeCopilotBar() {
+    var greet = document.getElementById("accdBottomGreeting");
+    if (!greet || document.getElementById("acdHomeCopilotBar")) return;
+    var bar = document.createElement("div");
+    bar.id = "acdHomeCopilotBar";
+    bar.className = "acd-home-copilot-bar";
+    bar.innerHTML =
+      "<button type=\"button\" class=\"acd-mini-pill\" id=\"pillHomeBrainstorm\"><i class=\"fa-solid fa-brain\"></i><span>Brainstorm</span></button>" +
+      "<button type=\"button\" class=\"acd-mini-pill\" id=\"pillHomeNews\"><i class=\"fa-solid fa-newspaper\"></i><span>Career News</span></button>" +
+      "<button type=\"button\" class=\"acd-mini-pill\" id=\"pillHomeMetrics\"><i class=\"fa-solid fa-chart-line\"></i><span>Velocity</span></button>" +
+      "<button type=\"button\" class=\"acd-mini-pill\" id=\"pillHomeSuggest\"><i class=\"fa-solid fa-lightbulb\"></i><span>Suggestions</span></button>";
+    var drawer = document.createElement("div");
+    drawer.id = "acdHomeCopilotDrawer";
+    drawer.className = "acd-pill-drawer";
+    drawer.style.maxWidth = "680px";
+    drawer.style.margin = "0 auto 14px";
+    drawer.style.display = "none";
+    greet.insertAdjacentElement("afterend", drawer);
+    greet.insertAdjacentElement("afterend", bar);
+    bar.addEventListener("click", async function (e) {
+      var b = e.target && e.target.closest && e.target.closest("button");
+      if (!b) return;
+      if (b.id === "pillHomeBrainstorm") {
+        if (typeof window.sendMessage === "function") window.sendMessage("Start a personal brainstorming session", true);
+        return;
+      }
+      drawer.style.display = "block";
+      var oid = typeof activeOrgId !== "undefined" && activeOrgId ? ("?org_id=" + encodeURIComponent(activeOrgId)) : "";
+      if (b.id === "pillHomeNews") {
+        drawer.textContent = "Loading career-tailored briefing...";
+        try {
+          var n = await api("/api/copilot/career-news" + oid, "GET");
+          drawer.innerHTML = "<strong>Career Briefing (" + escapeHtml(n.role || "builder") + " · " + escapeHtml(n.department || "ops") + ")</strong><br>" +
+            (n.items || []).map(function (it) { return "• <strong>" + escapeHtml(it.title) + "</strong>: " + escapeHtml(it.summary); }).join("<br>");
+        } catch (err) { drawer.textContent = "Unable to load news right now."; }
+      } else {
+        drawer.textContent = "Loading velocity & improvement metrics...";
+        try {
+          var m = await api("/api/copilot/improvement-metrics" + oid, "GET");
+          drawer.innerHTML = "<strong>Velocity Score: " + (m.velocity_score || 70) + "/100</strong> (Rooms: " + (m.rooms_joined || 0) + " · AI Runs: " + (m.ai_assisted_runs || 0) + ")<br>" +
+            (m.suggestions || []).map(function (s) { return "• " + escapeHtml(s); }).join("<br>");
+        } catch (err) { drawer.textContent = "Unable to load metrics right now."; }
+      }
+    });
+  }
+  setInterval(function () { decorateAiBubbles(); mountHomeCopilotBar(); }, 900);
+})();
